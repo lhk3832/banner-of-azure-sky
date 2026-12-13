@@ -135,7 +135,7 @@ WARS = {
 }
 FINAL_WAR = "chibi"                             # 본편의 마지막 전쟁
 # 적장 보정: 난이도 -> (공격 배율, 받는 피해 배율, 적이 본진을 치러 나서는 시각(초))
-LEVELS = {1: (1.0, 1.0, 420), 2: (1.08, 0.92, 340), 3: (1.13, 0.89, 300)}
+LEVELS = {1: (1.0, 1.0, 150), 2: (1.08, 0.92, 100), 3: (1.13, 0.89, 70)}
 
 
 def wars_for(faction):
@@ -162,9 +162,13 @@ FOE_FORTS = ("fb", "fg")                        # 처음부터 상대가 가진 
 
 SPEED = {"spear": 30.0, "bow": 30.0, "cav": 44.0}
 FOREST_SLOW = 0.6
-ENGAGE_RANGE = 40.0
+ENGAGE_RANGE = 56.0         # 이 안에 들어오면 싸운다
+SIGHT_AI = 180.0            # AI 부대는 이 안의 적에게 달려든다
+SIGHT_IDLE = 110.0          # 명령 없이 서 있는 부대(사람 쪽 포함)가 달려드는 거리
+CHASE_LIMIT = 280.0         # 스스로 쫓던 적이 이보다 멀어지면 그만둔다
 CITY_RANGE = 66.0
-HOME_RANGE = 56.0           # 아군 성 안으로 보는 거리
+HOME_RANGE = 115.0          # 아군 성 안으로 보는 거리 (성문 앞 진영까지)
+HQ_HOME_RANGE = 140.0
 
 TROOPS_BASE = 3000          # 최대 병력 = TROOPS_BASE + 통솔 x TROOPS_PER_LEAD
 TROOPS_PER_LEAD = 20

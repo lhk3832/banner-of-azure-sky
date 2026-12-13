@@ -60,26 +60,11 @@ class GameView:
         elif kind == "capture":
             self.banner = [f"{C.FACTION_NAMES[e[3]]}, {e[4]} 점령!", shade(C.FACTION_COLORS[e[3]], 1.6), 2.6]
 
-    def _stations(self):
-        """성에서 쉬는 부대는 성에 가려지지 않게 성문 앞에 늘어세워 보여 준다."""
-        spots, count = {}, {}
-        for a in self.state["a"] if self.state else []:
-            if not a["home"] or a["move"] or a["fight"]:
-                continue
-            city = min(self.state["c"], key=lambda c: math.dist((a["x"], a["y"]), (c["x"], c["y"])))
-            i = count[city["id"]] = count.get(city["id"], -1) + 1
-            row, col = divmod(i, 4)
-            below = (48 if city["hq"] else 31) + 24
-            spots[a["id"]] = (city["x"] + (col - 1.5) * 48 + row * 22 + (34 if city["hq"] else 0),
-                              city["y"] + below + row * 30)
-        return spots
-
     def update(self, dt):
         self.clock += dt
         k = 1 - math.exp(-dt * 9)
-        stations = self._stations()
         for uid, p in self.pos.items():
-            tx, ty = stations.get(uid, (p[2], p[3]))
+            tx, ty = p[2], p[3]
             p[0] += (tx - p[0]) * k
             p[1] += (ty - p[1]) * k
         for f in self.fx:

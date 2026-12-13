@@ -41,6 +41,7 @@ class Army:
         self.order = None            # None, ("move", 칸), ("city", id), ("army", id)
         self.fighting = None         # 지금 싸우는 상대의 (x, y)
         self.face = 1                # 1 오른쪽, -1 왼쪽
+        self.auto = False            # 명령 없이 스스로 적에게 달려드는 중
         self.repath = 0.0
 
     @property
@@ -70,6 +71,7 @@ class World:
         self.events = []
         self.clock = 0.0
         self.think = 0.0
+        self.watch = 0.0
         self.winner = None
 
         specs = [("hq0", war["hq"][faction], C.HQ_CELLS[0], faction, True),
@@ -83,13 +85,20 @@ class World:
         for side, generals in ((faction, C.GENERALS[faction]), (self.foe, roster(war_id, self.foe, gone))):
             home = self.capital(side)
             for i, spec in enumerate(generals):
-                col, row = self.map.nearest_passable(home.cell[0] + (i % 3 - 1) * 3, home.cell[1] + (i // 3) * 2 - 2)
-                x, y = tilemap.center(col, row)
+                x, y = tilemap.center(*self.camp(home, i))
                 army = self.armies[uid] = Army(uid, spec, side, x, y)
                 if side == self.foe:
                     army.max_troops = int(army.max_troops * war.get("weary", {}).get(side, 1.0))
                     army.troops = float(army.max_troops)
                 uid += 1
+
+    def camp(self, city, index):
+        """성문 앞의 index 번째 자리. 성에 있는 부대도 가려지지 않고 그 자리에서 싸운다."""
+        row, col = divmod(index, 4)
+        below = 76 if city.hq else 60
+        x = city.x + (col - 1.5) * 44 + row * 20
+        y = city.y + below + row * 26
+        return self.map.nearest_passable(*tilemap.cell_at(x, y))
 
     def capital(self, faction):
         return self.cities["hq0" if faction == self.faction else "hq1"]
@@ -113,6 +122,7 @@ class World:
         if route is None:
             return False
         army.path = [tilemap.center(*c) for c in route] or [tilemap.center(*cell)]
+        army.auto = False
         return True
 
     def order_move(self, faction, army_id, x, y):
@@ -129,7 +139,12 @@ class World:
         """아군 성이면 들어가고, 남의 성이면 공격한다."""
         army = self._mine(faction, army_id)
         city = self.cities.get(city_id)
-        if not army or not city or not self._set_path(army, city.cell):
+        if not army or not city:
+            return False
+        cell = city.cell
+        if city.owner == faction:                  # 아군 성이면 성문 앞 자기 자리로
+            cell = self.camp(city, [a.id for a in self.armies.values() if a.faction == faction].index(army.id))
+        if not self._set_path(army, cell):
             return False
         army.order = ("city", city.id)
         return True
@@ -156,7 +171,7 @@ class World:
         army = self._mine(faction, army_id)
         if not army:
             return False
-        army.path, army.order = [], None
+        army.path, army.order, army.auto = [], None, False
         return True
 
     def nearest_city(self, army, faction):
@@ -166,7 +181,7 @@ class World:
     def home_city(self, army):
         """부대가 들어가 있는 아군 성."""
         for city in self.cities.values():
-            if city.owner == army.faction and dist(army.x, army.y, city.x, city.y) < C.HOME_RANGE:
+            if city.owner == army.faction and dist(army.x, army.y, city.x, city.y) < (C.HQ_HOME_RANGE if city.hq else C.HOME_RANGE):
                 return city
         return None
 
@@ -236,7 +251,7 @@ class World:
         self.announce(f"{josa(C.FACTION_NAMES[faction], '이', '가')} {josa(city.name, '을', '를')} 차지했다!", faction)
         for army in self.alive_armies(faction):
             if army.order == ("city", city.id):
-                army.order = ("move", city.cell)
+                self.order_city(faction, army.id, city.id)        # 빼앗은 성의 문 앞으로
         if lost_hq:
             self._win(faction, "적의 본진을 차지")
 
@@ -274,8 +289,37 @@ class World:
                 army.x += (tx - army.x) / d * step
                 army.y += (ty - army.y) / d * step
                 step = 0
-        if not army.path and army.order and army.order[0] == "move":
+        if not army.path and army.order and (army.order[0] == "move" or (
+                army.order[0] == "city" and self.cities[army.order[1]].owner == army.faction)):
             army.order = None
+
+    # ---------------------------------------------------------------- 요격
+    def _watch(self, army):
+        """눈앞의 적을 그냥 두지 않는다. AI 는 넓게, 사람의 부대는 명령이 없을 때 가까운 적만."""
+        ai = army.faction not in self.humans
+        if army.auto:
+            target = self.armies.get(army.order[1]) if army.order and army.order[0] == "army" else None
+            if not target or not target.alive or dist(army.x, army.y, target.x, target.y) > C.CHASE_LIMIT:
+                army.path, army.order, army.auto = [], None, False
+            return
+        if ai:
+            if army.troops < army.max_troops * C.RETREAT_AT or (army.order and army.order[0] == "army"):
+                return
+            sight = C.SIGHT_AI
+        elif army.order is None and not army.path:
+            sight = C.SIGHT_IDLE
+        else:
+            return
+        near = [a for a in self.alive_armies() if a.faction != army.faction
+                and dist(army.x, army.y, a.x, a.y) <= sight]
+        if not near:
+            return
+        target = min(near, key=lambda a: dist(army.x, army.y, a.x, a.y))
+        route = self.map.find_path(army.cell, target.cell)
+        if route is None or len(route) > 20:               # 강 건너 먼 길을 돌아야 하면 두고 본다
+            return
+        if self.order_army(army.faction, army.id, target.id):
+            army.auto = True
 
     # ---------------------------------------------------------------- AI 군주
     def _send(self, army, city):
@@ -290,6 +334,8 @@ class World:
                 home = self.nearest_city(army, faction)
                 if home:
                     self._send(army, home)
+            elif army.auto:
+                continue                                  # 눈앞의 적과 싸우는 중
             elif self.home_city(army) and army.troops < army.max_troops * 0.85 and self.food[faction] > 500:
                 continue                                  # 병력을 채우는 중
             else:
@@ -343,6 +389,12 @@ class World:
             for faction in random.sample(self.sides, 2):
                 if faction not in self.humans:
                     self._ai(faction)
+
+        self.watch -= dt
+        if self.watch <= 0:
+            self.watch = 0.5
+            for army in self.alive_armies():
+                self._watch(army)
 
         order = self.alive_armies()
         random.shuffle(order)                     # 선공이 한쪽에 몰리지 않게 섞는다
