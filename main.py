@@ -22,7 +22,6 @@ def main():
     mode.add_argument("--connect", metavar="주소", help="다른 서버에 접속")
     mode.add_argument("--host-lan", action="store_true", help="같은 네트워크에 서버 공개")
     ap.add_argument("--port", type=int, default=C.PORT)
-    ap.add_argument("--name", default="", help="장수 이름")
     args = ap.parse_args()
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
@@ -47,7 +46,7 @@ def main():
         if args.host_lan:
             print(f"친구에게 알려 줄 주소 후보: {socket.gethostbyname(socket.gethostname())}")
     try:
-        run_client(args.connect or "127.0.0.1", args.port, args.name)
+        run_client(args.connect or "127.0.0.1", args.port)
     finally:
         if server:
             server.stopping = True

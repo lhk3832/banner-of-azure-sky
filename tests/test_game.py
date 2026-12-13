@@ -1,6 +1,6 @@
 import json
+import math
 import os
-import random
 import socket
 import sys
 import tempfile
@@ -13,243 +13,309 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 import pygame  # noqa: E402
 
 from warlord import config as C  # noqa: E402
+from warlord import hexmap  # noqa: E402
 from warlord.client import Client, Connection  # noqa: E402
 from warlord.render import H, W  # noqa: E402
 from warlord.server import start_in_thread  # noqa: E402
-from warlord.tutorial import STEPS, Tutorial  # noqa: E402
-from warlord.world import World, in_water  # noqa: E402
+from warlord.tutorial import PRAISE_SECONDS, STEPS, Tutorial  # noqa: E402
+from warlord.world import World  # noqa: E402
 
 
-class RulesTest(unittest.TestCase):
-    def setUp(self):
-        self.world = World(seed=1, bots=False)
-        self.me = self.world.add_general("시험", C.SHU)
-
-    def test_start_army_and_recruit_limits(self):
-        self.assertEqual(len(self.me.army), 14)
-        self.me.gold = 10000
-        for _ in range(10):
-            self.world.recruit(self.me.id, "spear")
-        self.assertEqual(len(self.me.army), self.me.cap)
-
-    def test_recruit_only_at_own_point_and_with_gold(self):
-        self.me.gold = 0
-        self.assertEqual(self.world.recruit(self.me.id, "cav"), 0)
-        self.me.gold = 1000
-        self.me.x, self.me.y = C.CENTER
-        self.assertEqual(self.world.recruit(self.me.id, "cav"), 0)
-
-    def test_general_death_scatters_army_and_respawns(self):
-        self.world.damage(self.me, 99999, None)
-        self.assertFalse(self.me.alive)
-        self.assertEqual(self.me.army, [])
-        for _ in range((C.RESPAWN_SECONDS + 1) * C.TICK_RATE):
-            self.world.step()
-        self.assertTrue(self.me.alive)
-        self.assertGreater(len(self.me.army), 0)
-
-    def test_castle_needs_two_points_then_capture_wins(self):
-        enemy = self.world.capital(C.WEI)
-        self.assertFalse(self.world.can_capture(C.SHU, enemy))
-        self.world.points[3].owner = self.world.points[4].owner = C.SHU
-        self.assertFalse(self.world.can_capture(C.SHU, enemy))     # 개전 직후에는 잠겨 있다
-        self.world.clock = C.CASTLE_OPEN_SECONDS
-        self.assertTrue(self.world.can_capture(C.SHU, enemy))
-        self.world._capture(enemy, C.SHU)
-        self.assertEqual(self.world.winner, C.SHU)
-        for _ in range((C.RESET_SECONDS + 1) * C.TICK_RATE):
-            self.world.step()
-        self.assertIsNone(self.world.winner)
-        self.assertEqual(self.world.round, 2)
+def quiet_world(*humans):
+    """AI 군주가 끼어들지 않는 세계."""
+    world = World(seed=1)
+    world.humans.update(humans or C.FACTIONS)
+    return world
 
 
-class EnemyGeneralTest(unittest.TestCase):
-    def test_ai_general_beats_a_lone_player_in_a_duel(self):
-        for seed in range(5):
-            world = World(seed=seed, bots=False)
-            me = world.add_general("도전자", C.SHU)
-            foe = world.add_general("맹장", C.WEI, bot=True)
-            self.assertGreater(foe.max_hp, me.max_hp * 2)
-            world.units.clear()
-            me.army, foe.army = [], []
-            me.x, me.y, foe.x, foe.y = 2100, 2300, 2150, 2300
-            for _ in range(C.TICK_RATE * 30):
-                world._rebuild_grid()
-                me.cool -= 0.05
-                foe.cool -= 0.05
-                world.set_input(me.id, 0, 0, True)
-                world._update_general(me, 0.05)
-                world._update_general(foe, 0.05)
-                if not (me.alive and foe.alive):
-                    break
-            self.assertFalse(me.alive)
-            self.assertGreater(foe.hp, foe.max_hp * 0.3)
+def army(world, name):
+    return next(a for a in world.armies.values() if a.name == name)
+
+
+def run(world, seconds):
+    for _ in range(int(seconds * C.TICK_RATE)):
+        world.step()
+
+
+def place(unit, x, y):
+    unit.x, unit.y = x, y
+    unit.path, unit.order = [], None
 
 
 class MapTest(unittest.TestCase):
-    def test_rivers_slow_but_bridges_do_not(self):
-        for river in C.RIVERS:
-            mx, my = river["mid"]
-            tx, ty = river["t"]
-            self.assertFalse(in_water(mx, my))
-            self.assertTrue(in_water(mx + tx * 200, my + ty * 200))
+    def test_every_city_reaches_every_city(self):
+        cells = [(c[2], c[3]) for c in C.CITIES]
+        for start in cells:
+            for goal in cells:
+                self.assertIsNotNone(hexmap.find_path(start, goal), (start, goal))
 
-    def test_every_general_can_reach_the_far_capital(self):
-        for start, goal in ((C.SHU, C.WEI), (C.WEI, C.WU), (C.WU, C.SHU)):
-            world = World(seed=2, bots=False)
-            g = world.add_general("척후", start, bot=True)
-            target = world.capital(goal)
-            g.goal = target
-            for _ in range(C.TICK_RATE * 60):
-                g.brain, g.goal = 0.0, target
-                dx, dy = target.x - g.x, target.y - g.y
-                if dx * dx + dy * dy < 200 ** 2:
-                    break
-                g.hp = g.max_hp
-                g.gold = 0
-                world.units.clear()
-                g.army = []
-                world._rebuild_grid()
-                random.seed(5)
-                world._bot(g, 0.05)
-                g.x += g.move[0] * 190 / C.TICK_RATE
-                g.y += g.move[1] * 190 / C.TICK_RATE
-            self.assertLess((target.x - g.x) ** 2 + (target.y - g.y) ** 2, 200 ** 2)
+    def test_cell_center_roundtrip(self):
+        for col in range(C.COLS):
+            for row in range(C.ROWS):
+                self.assertEqual(hexmap.cell_at(*hexmap.center(col, row)), (col, row))
+
+    def test_path_never_crosses_water_or_mountain(self):
+        route = hexmap.find_path((5, 20), (14, 2))
+        self.assertTrue(route)
+        self.assertTrue(all(hexmap.passable(*cell) for cell in route))
+
+
+class RuleTest(unittest.TestCase):
+    def test_setup(self):
+        world = World(seed=1)
+        self.assertEqual(len(world.cities), len(C.CITIES))
+        for faction in C.FACTIONS:
+            self.assertEqual(len(world.alive_armies(faction)), 5)
+            self.assertTrue(world.capital(faction).hq)
+
+    def test_enemy_generals_are_stronger_than_players(self):
+        world = quiet_world(C.SHU)
+        mine, theirs = army(world, "장료"), army(world, "서황")
+        theirs.faction, mine.faction = C.WEI, C.SHU
+        theirs.power, theirs.troops = mine.power, mine.troops
+        self.assertGreater(world._attack_power(theirs), world._attack_power(mine) * 1.3)
+        for unit in (mine, theirs):
+            place(unit, 200, 200)
+        before = mine.troops, theirs.troops
+        world._hurt(mine, 100)
+        world._hurt(theirs, 100)
+        self.assertGreater(before[0] - mine.troops, before[1] - theirs.troops)
+
+    def test_dead_general_never_returns(self):
+        world = quiet_world()
+        guan = army(world, "관우")
+        place(guan, 1200, 1200)
+        world._hurt(guan, 10 ** 9)
+        self.assertFalse(guan.alive)
+        run(world, 30)
+        self.assertFalse(guan.alive)
+        self.assertNotIn("관우", [a.name for a in world.alive_armies()])
+        self.assertIn("관우", world.snapshot(C.SHU, [])["dead"])
+        self.assertFalse(world.order_move(C.SHU, guan.id, 800, 800))
+
+    def test_orders_only_for_own_living_armies(self):
+        world = quiet_world()
+        guan = army(world, "관우")
+        x, y = world.capital(C.WEI).x, world.capital(C.WEI).y
+        self.assertFalse(world.order_move(C.WEI, guan.id, x, y))
+        self.assertFalse(world.order_move(C.SHU, 9999, x, y))
+        self.assertFalse(world.order_move(C.SHU, guan.id, math.nan, y))
+        self.assertFalse(world.order_city(C.SHU, guan.id, "없는 성"))
+        self.assertFalse(world.order_army(C.SHU, guan.id, army(world, "장비").id))
+
+    def test_march_reaches_destination(self):
+        world = quiet_world()
+        zhao = army(world, "조운")
+        goal = hexmap.center(*hexmap.cell_at(world.capital(C.SHU).x + 350, world.capital(C.SHU).y - 200))
+        self.assertTrue(world.order_move(C.SHU, zhao.id, *goal))
+        run(world, 60)
+        self.assertLess(math.hypot(zhao.x - goal[0], zhao.y - goal[1]), 5)
+        self.assertIsNone(zhao.order)
+
+    def test_siege_captures_town(self):
+        world = quiet_world()
+        town = world.cities["hanzhong"]
+        for unit in world.alive_armies(C.SHU):
+            self.assertTrue(world.order_city(C.SHU, unit.id, town.id))
+        run(world, 180)
+        self.assertEqual(town.owner, C.SHU)
+
+    def test_taking_headquarters_eliminates_nation(self):
+        world = quiet_world()
+        world._capture(world.capital(C.WEI), C.SHU)
+        self.assertIn(C.WEI, world.fallen)
+        self.assertEqual(world.alive_armies(C.WEI), [])
+        self.assertIsNone(world.winner)
+        world._capture(world.capital(C.WU), C.SHU)
+        self.assertEqual(world.winner, C.SHU)
+        run(world, C.RESET_SECONDS + 1)
+        self.assertEqual(world.round, 2)
+        self.assertEqual(len(world.alive_armies(C.WEI)), 5)
+
+    def test_time_limit_judges_by_cities(self):
+        world = quiet_world()
+        world.cities["luoyang"].owner = C.WU
+        world.clock = C.MATCH_SECONDS
+        world.step()
+        self.assertEqual(world.winner, C.WU)
+
+    def test_refill_in_own_city_costs_food(self):
+        world = quiet_world()
+        guan = army(world, "관우")
+        guan.troops = 1000
+        food = world.food[C.SHU]
+        run(world, 3)
+        self.assertGreater(guan.troops, 1500)
+        self.assertLess(world.food[C.SHU], food)
+
+    def test_ai_match_finishes(self):
+        world = World(seed=5)
+        while world.winner is None:
+            world.step()
+            world.pop_events()
+        self.assertIn(world.winner, C.FACTIONS)
+
+    def test_snapshot_hides_enemy_orders(self):
+        world = World(seed=1)
+        run(world, 5)
+        state = json.loads(json.dumps(world.snapshot(C.SHU, world.pop_events())))
+        self.assertTrue(all(a["order"] is None and a["path"] == [] for a in state["a"] if a["f"] != C.SHU))
 
 
 class TutorialTest(unittest.TestCase):
-    def test_steps_advance_only_when_the_player_does_them(self):
-        world = World(seed=1, bots=False)
-        me = world.add_general("새내기", C.SHU)
+    def test_steps_advance_by_actions_and_save(self):
+        world = quiet_world()
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "t.json")
             tutorial = Tutorial(C.SHU, path)
-            state = world.snapshot(me.id, [])
-            pos = [me.x, me.y]
-
-            def run(seconds, attacking=False, step=(0, 0)):
-                for _ in range(int(seconds * 20)):
-                    pos[0] += step[0]
-                    pos[1] += step[1]
-                    tutorial.update(state, tuple(pos), attacking, 0.05)
-
-            run(3)
-            self.assertEqual(tutorial.index, 0)
-            run(3, step=(10, 0))
-            self.assertEqual(tutorial.step[0], "attack")
-            run(3, attacking=True)
-            for action, expected in (("skill_q", "recruit"), ("recruit", "formation"), ("formation", "order")):
-                tutorial.note(action)
-                run(2)
-                self.assertEqual(tutorial.step[0], expected)
-            tutorial.note("order_follow")
-            tutorial.note("order_charge")
-            run(1)
-            self.assertEqual(tutorial.step[0], "order")
-            tutorial.note("order_follow")
-            run(2)
-            self.assertEqual(tutorial.step[0], "march")
-            run(1)
-            pos[:] = tutorial.target[2], tutorial.target[3]
-            run(2)
-            self.assertEqual(tutorial.step[0], "capture")
-            next(p for spec, p in zip(C.POINTS, state["p"]) if spec[0] == tutorial.target[0])["owner"] = C.SHU
-            run(2)
-            self.assertEqual(tutorial.index, len(STEPS) - 1)
-            run(10)
+            self.assertIn(tutorial.target[1], ("한중", "장사"))
+            for key, *_ in STEPS:
+                self.assertEqual(tutorial.step[0], key)
+                if key == "capture":
+                    world.cities[tutorial.target[0]].owner = C.SHU
+                elif key != "finish":
+                    tutorial.note(key)
+                for _ in range(400):
+                    tutorial.update(world.snapshot(C.SHU, []), 0.1)
+                    if not tutorial.active or tutorial.step[0] != key:
+                        break
+                    if tutorial.praise > 0:
+                        tutorial.update(world.snapshot(C.SHU, []), PRAISE_SECONDS)
+                        break
             self.assertFalse(tutorial.active)
             self.assertTrue(Tutorial.is_done(path))
 
+    def test_skip(self):
+        tutorial = Tutorial(C.WU)
+        tutorial.skip()
+        self.assertFalse(tutorial.active)
 
-class NetworkTest(unittest.TestCase):
+
+class ServerTest(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.save = os.path.join(self.dir.name, "p.json")
-        self.server, self.thread = start_in_thread(port=0, save_path=self.save)
+        self.server, self.thread = start_in_thread(port=0)
+        self.conns = []
 
     def tearDown(self):
+        for conn in self.conns:
+            conn.close()
         self.server.stopping = True
-        self.thread.join(5)
-        self.dir.cleanup()
+        self.thread.join(3)
 
-    def wait_state(self, conn, ready, timeout=5.0):
-        end = time.time() + timeout
+    def join(self, faction):
+        conn = Connection("127.0.0.1", self.server.port, faction)
+        self.conns.append(conn)
+        return conn
+
+    def wait(self, check, seconds=5.0):
+        end = time.time() + seconds
         while time.time() < end:
-            msg = conn.inbox.get(timeout=timeout)
-            if msg["t"] == "state" and ready(msg):
-                return msg
-        self.fail("기대한 상태가 오지 않음")
+            if check():
+                return True
+            time.sleep(0.05)
+        return False
 
-    def test_two_players_move_chat_and_save(self):
-        a = Connection("127.0.0.1", self.server.port, "갑", C.SHU)
-        b = Connection("127.0.0.1", self.server.port, "을", C.WU)
-        first = self.wait_state(a, lambda s: True)
-        self.assertEqual(sum(g["f"] == C.SHU for g in first["g"]), C.GENERALS_PER_SIDE)
-        start_x = next(g["x"] for g in first["g"] if g["n"] == "갑")
-        a.send({"t": "input", "dx": 1, "dy": 0})
-        self.wait_state(a, lambda s: next(g["x"] for g in s["g"] if g["n"] == "갑") > start_x + 80)
-        a.send({"t": "chat", "text": "출진!"})
-        self.wait_state(b, lambda s: any(e[0] == "chat" and e[3] == "출진!" for e in s["ev"]))
+    def test_one_lord_per_nation(self):
+        self.join(C.SHU)
+        self.assertEqual(self.join(C.WEI).closed, False)
         with self.assertRaises(ConnectionError):
-            Connection("127.0.0.1", self.server.port, "갑", C.WU)
-        a.close()
-        self.wait_state(b, lambda s: not any(g["n"] == "갑" for g in s["g"]))
-        with open(self.save, encoding="utf-8") as f:
-            self.assertIn("갑", json.load(f))
-        b.close()
+            self.join(C.SHU)
+        self.assertEqual(self.server.world.humans, {C.SHU, C.WEI})
 
-    def test_garbage_input_does_not_stop_server(self):
-        for junk in (b"not json\n", b"[1,2]\n", b"x" * 20000 + b"\n", b"[" * 4000 + b"\n",
-                     b'{"t":"join","name":"z"}\n{"t":"input","dx":"nan"}\nbroken\n'):
-            with socket.create_connection(("127.0.0.1", self.server.port), timeout=3) as s:
-                s.sendall(junk)
-                time.sleep(0.2)
-        ok = Connection("127.0.0.1", self.server.port, "정상", C.WEI)
-        self.wait_state(ok, lambda s: s["time"] > 0)
-        ok.close()
+    def test_orders_and_disconnect(self):
+        conn = self.join(C.SHU)
+        world = self.server.world
+        guan = army(world, "관우")
+        enemy = army(world, "장료")
+        home = world.capital(C.SHU)
+        conn.send({"t": "move", "a": enemy.id, "x": home.x, "y": home.y})
+        conn.send({"t": "move", "a": guan.id, "x": home.x + 400, "y": home.y})
+        self.assertTrue(self.wait(lambda: guan.order is not None))
+        self.assertNotEqual(enemy.order and enemy.order[0], "move")
+        conn.close()
+        self.assertTrue(self.wait(lambda: not world.humans))
 
-    def test_client_screen_flow_with_real_keys(self):
+    def test_garbage_only_drops_that_connection(self):
+        good = self.join(C.SHU)
+        for line in (b"not json\n", b"[1,2]\n", b'{"t":"join","faction":"x"}\n', b"x" * 20000 + b"\n"):
+            with socket.create_connection(("127.0.0.1", self.server.port), timeout=3) as sock:
+                sock.sendall(line)
+        bad = self.join(C.WU)
+        bad.send({"t": "move", "a": "zz"})
+        self.assertTrue(self.wait(lambda: C.WU not in self.server.world.humans))
+        good.send({"t": "chat", "text": "들리는가"})
+        self.assertTrue(self.wait(lambda: any(
+            any(e[0] == "chat" for e in m["ev"]) for m in list(good.inbox.queue))))
+
+
+class ClientTest(unittest.TestCase):
+    """실제 서버와 화면(창 없이)으로 조작해 본다."""
+
+    @classmethod
+    def setUpClass(cls):
         pygame.init()
-        screen = pygame.display.set_mode((W, H))
-        client = Client(screen, "127.0.0.1", self.server.port, "병", os.path.join(self.dir.name, "t.json"))
-        client.draw_title()
-        client.start()
-        self.assertEqual(client.scene, "game", client.error)
+        cls.screen = pygame.display.set_mode((W, H))
+        cls.server, cls.thread = start_in_thread(port=0)
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.client = Client(cls.screen, "127.0.0.1", cls.server.port,
+                            os.path.join(cls.folder.name, "t.json"))
+        cls.client.draw_title()
+        cls.click(cls.client.title_event, cls.client.buttons[C.SHU].center)
+        cls.click(cls.client.title_event, cls.client.buttons["start"].center)
+        cls.frames(10)
 
-        def key(kind, scancode, code=0):
-            client.game_event(pygame.event.Event(kind, scancode=scancode, key=code))
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.leave()
+        cls.server.stopping = True
+        cls.thread.join(3)
+        cls.folder.cleanup()
 
-        def run(seconds):
-            end = time.time() + seconds
-            while time.time() < end:
-                client.game_frame(1 / 60)
-                time.sleep(1 / 60)
+    @staticmethod
+    def click(handler, pos, button=1):
+        for kind in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            handler(pygame.event.Event(kind, pos=(int(pos[0]), int(pos[1])), button=button))
 
-        def me():
-            state = client.view.state
-            return state["me"], next(g for g in state["g"] if g["id"] == state["me"]["id"])
+    @classmethod
+    def frames(cls, count):
+        for _ in range(count):
+            time.sleep(0.03)
+            cls.client.game_frame(0.05)
 
-        run(0.5)
-        x = me()[1]["x"]
-        key(pygame.KEYDOWN, pygame.KSCAN_D)
-        run(0.8)
-        key(pygame.KEYUP, pygame.KSCAN_D)
-        self.assertGreater(me()[1]["x"], x + 60)
-        key(pygame.KEYDOWN, pygame.KSCAN_2)
-        key(pygame.KEYDOWN, pygame.KSCAN_F)
-        key(pygame.KEYDOWN, pygame.KSCAN_E)
-        run(0.4)
-        mine = me()[0]
-        self.assertEqual((mine["order"], mine["form"]), ("charge", "line"))
-        self.assertGreater(mine["cd"]["e"], 0)
-        key(pygame.KEYDOWN, pygame.KSCAN_RETURN, pygame.K_RETURN)
-        client.game_event(pygame.event.Event(pygame.TEXTINPUT, text="안녕"))
-        key(pygame.KEYDOWN, pygame.KSCAN_RETURN, pygame.K_RETURN)
-        run(0.4)
-        self.assertTrue(any("안녕" in line[0] for line in client.view.log))
-        client.leave()
-        self.assertEqual(client.scene, "title")
-        pygame.quit()
+    def test_entered_game(self):
+        self.assertEqual(self.client.scene, "game")
+        self.assertEqual(self.client.view.state["me"], C.SHU)
+        self.assertIsNotNone(self.client.tutorial)
+
+    def test_project_and_pick_agree(self):
+        scene = self.client.renderer.scene
+        for point in ((W / 2, H / 2), (400, 300), (900, 600)):
+            ground = scene.pick_ground(*point)
+            back = scene.project(*ground)
+            self.assertLess(math.dist(back, point), 2)
+
+    def test_select_and_order_by_mouse(self):
+        client = self.client
+        row, uid = client.renderer.roster[0]
+        self.click(client.game_event, row.center)
+        self.assertEqual(client.selected, uid)
+        unit = self.server.world.armies[uid]
+        spot = next((x, y) for x in range(480, 1000, 40) for y in range(260, 560, 40)
+                    if client.renderer.pick((x, y))[0] == "ground")
+        self.click(client.game_event, spot)
+        self.frames(6)
+        self.assertTrue(unit.order, "지도를 누르면 명령이 내려가야 한다")
+        self.click(client.game_event, (640, 360), button=3)
+        self.assertIsNone(client.selected)
+
+    def test_camera_pans_and_zooms(self):
+        scene = self.client.renderer.scene
+        before = list(scene.focus), scene.distance
+        self.client.game_event(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=1, flipped=False))
+        self.assertLess(scene.distance, before[1])
+        scene.pan(200, 0)
+        self.assertGreater(scene.focus[0], before[0][0])
+        scene.pan(-200, 0)
 
 
 if __name__ == "__main__":

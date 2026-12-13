@@ -1,11 +1,10 @@
 """창을 띄우지 않고 실제 게임 장면을 screenshots/ 에 저장한다.
 
-플레이어 장군을 AI에게 맡겨 전투를 진행시키고, 게임과 같은 코드로 화면을 그린다.
+촉 군주까지 AI에게 맡겨 전쟁을 진행시키고, 게임과 같은 코드로 화면을 그린다.
 """
 
 import json
 import os
-import sys
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 import pygame  # noqa: E402
@@ -26,75 +25,88 @@ def save(name):
     print("저장:", name)
 
 
-title = Client(screen, "127.0.0.1", C.PORT, "이순풍", os.path.join("saves", "capture_tutorial.json"))
+title = Client(screen, "127.0.0.1", C.PORT, os.path.join("saves", "capture_tutorial.json"))
 title.draw_title()
 save("01_title")
 renderer = Renderer(screen)
 
-def play(seed, shots):
-    """shots: (파일 이름, 조건(world, me, t), 도움말 표시) 목록. 조건이 처음 참일 때 저장."""
-    world = World(seed=seed)
-    me = world.add_general("이순풍", C.SHU)
-    me.bot = True
-    view = GameView()
-    pending = list(shots)
-    t = 0.0
-    while pending and t < 1500:
-        world.step()
-        t += 1 / C.TICK_RATE
-        state = json.loads(json.dumps(world.snapshot(me.id, world.pop_events())))
-        view.apply(state)
-        view.update(1 / C.TICK_RATE)
-        for shot in list(pending):
-            name, ready, show_help = shot
-            if ready(world, me, t, state):
-                renderer.draw(view, None, show_help)
-                save(name)
-                pending.remove(shot)
-    for shot in pending:
-        print("조건에 닿지 못한 장면:", shot[0])
+
+def state_of(world, view):
+    state = json.loads(json.dumps(world.snapshot(C.SHU, world.pop_events())))
+    view.apply(state)
+    view.update(1 / C.TICK_RATE)
+    return state
 
 
-def enemies_near(world, me, radius):
-    return sum(1 for u in world.near(me.x, me.y, radius) if u.faction != me.faction)
-
-
-def tutorial_shot(name, index, seconds):
-    """튜토리얼의 index 번째 단계 화면."""
-    world = World(seed=3)
-    me = world.add_general("이순풍", C.SHU)
-    view = GameView()
-    tutorial = Tutorial(C.SHU)
-    tutorial.index = index
-    for _ in range(int(seconds * C.TICK_RATE)):
-        world.step()
-        state = json.loads(json.dumps(world.snapshot(me.id, world.pop_events())))
-        view.apply(state)
-        view.update(1 / C.TICK_RATE)
-    tutorial.update(state, (me.x, me.y), False, 0.05)
-    renderer.draw(view, None, False, tutorial)
+def shot(name, world, view, focus, selected=None, tutorial=None, distance=None):
+    renderer.scene.distance = distance or 1500
+    renderer.scene.look_at(*focus)
+    renderer.draw(view, {"selected": selected}, tutorial)
     save(name)
 
 
-tutorial_shot("02_tutorial_start", 0, 1.0)
-tutorial_shot("03_tutorial_march", 6, 2.0)
+def general(world, name):
+    return next(a for a in world.armies.values() if a.name == name)
 
-play(3, [
-    ("04_battle", lambda w, m, t, s: m.alive and enemies_near(w, m, 330) >= 9
-                                     and sum(e[0] in ("arrow", "die") for e in s["ev"]) >= 3, False),
-    ("05_capture", lambda w, m, t, s: any(e[0] == "capture" and e[3] == m.faction for e in s["ev"]), False),
-    ("06_skill", lambda w, m, t, s: m.alive and m.skill_cd["q"] > C.SKILLS["q"]["cd"] - 0.2 and t > 30, False),
-    ("07_march", lambda w, m, t, s: t > 8, True),
-])
 
-# 촉이 이기는 전투를 찾아 승리 장면을 남긴다
-for seed in range(40):
-    probe = World(seed=seed)
-    hero = probe.add_general("이순풍", C.SHU)
-    hero.bot = True
-    while probe.winner is None and probe.clock < C.MATCH_SECONDS:
-        probe.step()
-        probe.snapshot(hero.id, probe.pop_events())
-    if probe.winner == C.SHU:
-        play(seed, [("08_victory", lambda w, m, t, s: w.winner == C.SHU, False)])
-        break
+def home_view(world):
+    home = world.capital(C.SHU)
+    return home.x + (C.CENTER[0] - home.x) * 0.08, home.y + 150
+
+
+# 튜토리얼 첫 화면
+world, view = World(seed=3), GameView()
+world.humans.add(C.SHU)
+for _ in range(20):
+    world.step()
+    state = state_of(world, view)
+shot("02_tutorial", world, view, home_view(world), tutorial=Tutorial(C.SHU), distance=1750)
+
+# 장수들을 내보내는 화면
+target = world.cities["hanzhong"]
+for name in ("관우", "장비", "조운"):
+    world.order_city(C.SHU, general(world, name).id, target.id)
+world.order_city(C.SHU, general(world, "마초").id, "changsha")
+for _ in range(10 * C.TICK_RATE):
+    world.step()
+    state = state_of(world, view)
+mid = general(world, "관우")
+shot("03_march", world, view, (mid.x + 120, mid.y), selected=mid.id)
+
+# 이후는 AI 끼리의 전쟁에서 장면을 고른다
+world, view = World(seed=3), GameView()
+wanted = {"04_siege", "05_battle", "06_capital"}
+while wanted and world.winner is None:
+    world.step()
+    state = state_of(world, view)
+    fighting = [a for a in world.alive_armies() if a.fighting]
+    if "04_siege" in wanted:
+        for city in world.cities.values():
+            group = [a for a in fighting if a.fighting == (city.x, city.y)]
+            if len(group) >= 2 and city.garrison < city.max_garrison * 0.6:
+                mine = next((a.id for a in group if a.faction == C.SHU), None)
+                shot("04_siege", world, view, (city.x, city.y), selected=mine, distance=1150)
+                wanted.remove("04_siege")
+                break
+    if "05_battle" in wanted:
+        for unit in fighting:
+            near = [a for a in fighting if (a.x - unit.x) ** 2 + (a.y - unit.y) ** 2 < 220 ** 2]
+            if len(near) >= 4 and len({a.faction for a in near}) >= 2 and not world.home_city(unit):
+                shot("05_battle", world, view, (unit.x, unit.y), distance=950)
+                wanted.remove("05_battle")
+                break
+    if "06_capital" in wanted:
+        for faction in C.FACTIONS:
+            city = world.capital(faction)
+            group = [a for a in fighting if a.fighting == (city.x, city.y)]
+            if len(group) >= 2 and city.owner == faction and city.garrison < city.max_garrison * 0.7:
+                shot("06_capital", world, view, (city.x, city.y), distance=1300)
+                wanted.remove("06_capital")
+                break
+for name in sorted(wanted):
+    print("조건에 닿지 못한 장면:", name)
+
+while world.winner is None:
+    world.step()
+    state = state_of(world, view)
+shot("07_victory", world, view, (world.capital(world.winner).x, world.capital(world.winner).y))

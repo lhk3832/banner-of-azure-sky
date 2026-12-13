@@ -1,27 +1,18 @@
-"""AI 전투를 여러 번 (CPU 코어를 나눠) 돌려 승리 방식과 진영 균형을 본다."""
-
-from concurrent.futures import ProcessPoolExecutor
+"""AI 군주끼리 싸움을 붙여 세 나라의 균형을 확인한다."""
 
 from warlord import config as C
 from warlord.world import World
 
-
-def battle(seed):
-    w = World(seed=seed)
-    reason, ticks = None, 0
-    while w.winner is None and ticks < C.TICK_RATE * 60 * 30:
-        w.step()
-        ticks += 1
-        for e in w.pop_events():
-            if e[0] == "victory":
-                reason = e[2]
-    return seed, w.winner, ticks // C.TICK_RATE, reason
-
-
-if __name__ == "__main__":
-    with ProcessPoolExecutor() as pool:
-        results = list(pool.map(battle, range(24)))
-    for seed, winner, sec, reason in results:
-        print(f"seed={seed} winner={winner} sec={sec} {reason}")
-    print({C.FACTION_NAMES[f]: sum(r[1] == f for r in results) for f in C.FACTIONS},
-          "도성 함락:", sum(r[3] == "적의 본성 함락" for r in results))
+wins = {f: 0 for f in C.FACTIONS}
+falls = 0
+for seed in range(24):
+    world = World(seed=seed)
+    while world.winner is None:
+        world.step()
+        world.pop_events()
+    wins[world.winner] += 1
+    falls += len(world.fallen)
+    dead = sum(not a.alive for a in world.armies.values())
+    print(f"seed={seed} winner={C.FACTION_NAMES[world.winner]} sec={world.clock:.0f} "
+          f"fallen={len(world.fallen)} dead_generals={dead}")
+print({C.FACTION_NAMES[f]: n for f, n in wins.items()}, "본거지 함락:", falls)

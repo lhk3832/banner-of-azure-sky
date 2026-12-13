@@ -1,94 +1,96 @@
-"""서버가 보낸 상태를 만화풍 화면으로 그린다."""
+"""3D 전장 위에 pygame 으로 이름표, 화면 판, 작은 지도를 그린다."""
 
 import math
 
 import pygame
 
-from . import art
 from . import config as C
-from . import iso
+from . import hexmap
+from . import scene3d
 from . import toon
 from .toon import INK, panel, shade, text
+from .tutorial import STEPS
 
-W, H = 1280, 720
+W, H = scene3d.W, scene3d.H
 GOLD = (255, 214, 92)
-CREAM = (255, 248, 230)
-BROWN = (244, 226, 192)      # 어두운 판 위의 본문 글자
+CREAM = (246, 232, 204)
+MUTED = (188, 160, 122)
+TERRAIN_COLORS = [(122, 132, 74), (70, 104, 54), (130, 116, 94), (56, 110, 134), (176, 128, 80)]
+
+
+def bar(surface, rect, ratio, color):
+    pygame.draw.rect(surface, INK, rect.inflate(4, 4), border_radius=rect.height // 2 + 2)
+    pygame.draw.rect(surface, (70, 52, 46), rect, border_radius=rect.height // 2)
+    inner = rect.copy()
+    inner.width = int(rect.width * max(0.0, min(1.0, ratio)))
+    if inner.width > 2:
+        pygame.draw.rect(surface, color, inner, border_radius=rect.height // 2)
 
 
 class GameView:
-    """서버 상태를 받아 부드럽게 움직이도록 보간하고 효과를 관리한다."""
+    """서버 상태를 받아 부드럽게 움직이도록 보간하고 알림을 관리한다."""
 
     def __init__(self):
         self.state = None
-        self.pos = {}
+        self.pos = {}            # 부대 id -> [x, y, 목표 x, 목표 y]
         self.fx = []             # [종류, 남은시간, 전체시간, *인자]
         self.log = []            # [문장, 색, 남은시간]
         self.banner = None       # [문장, 색, 남은시간]
         self.clock = 0.0
-        self.moving = {}
-        self.swings = {}         # 휘두르기 시작한 시각
 
     def apply(self, state):
+        if self.state and self.state["round"] != state["round"]:
+            self.pos.clear()
         self.state = state
         seen = set()
-        for u in state["u"]:
-            self._target(u[0], u[3], u[4])
-            seen.add(u[0])
-        for g in state["g"]:
-            self._target(g["id"], g["x"], g["y"])
-            seen.add(g["id"])
+        for a in state["a"]:
+            seen.add(a["id"])
+            p = self.pos.get(a["id"])
+            if p is None or math.hypot(a["x"] - p[2], a["y"] - p[3]) > 250:
+                self.pos[a["id"]] = [a["x"], a["y"], a["x"], a["y"]]
+            else:
+                p[2], p[3] = a["x"], a["y"]
         for key in [k for k in self.pos if k not in seen]:
             del self.pos[key]
-            self.moving.pop(key, None)
         for e in state["ev"]:
             self._event(e)
 
-    def _target(self, uid, x, y):
-        p = self.pos.get(uid)
-        if p is None or math.hypot(x - p[0], y - p[1]) > 250:
-            self.pos[uid] = [float(x), float(y), x, y]
-        else:
-            if (x, y) != (p[2], p[3]):
-                self.moving[uid] = self.clock + 0.15
-            p[2], p[3] = x, y
+    def _stations(self):
+        """성에서 쉬는 부대는 집에 가려지지 않게 성문 앞에 늘어세워 보여 준다."""
+        spots, count = {}, {}
+        for a in self.state["a"] if self.state else []:
+            if not a["home"] or a["move"] or a["fight"]:
+                continue
+            spec = min(C.CITIES, key=lambda s: math.dist((a["x"], a["y"]), hexmap.center(s[2], s[3])))
+            x, y = hexmap.center(spec[2], spec[3])
+            i = count[spec[0]] = count.get(spec[0], -1) + 1
+            row, col = divmod(i, 3)
+            spots[a["id"]] = (x + (col - 1) * 135 + row * 67, y + (122 if spec[5] else 82) + 85 + row * 100)
+        return spots
 
-    def add(self, kind, life, *args):
-        self.fx.append([kind, life, life, *args])
-
-    def say(self, value, color, life=9.0):
+    def say(self, value, color, life=10.0):
         self.log.append([value, color, life])
-        del self.log[:-6]
+        del self.log[:-5]
 
     def _event(self, e):
         kind = e[0]
         if kind == "msg":
-            color = shade(C.FACTION_COLORS[e[2]], 1.6) if e[2] is not None else GOLD
-            self.say(e[1], color)
+            self.say(e[1], shade(C.FACTION_COLORS[e[2]], 1.7) if e[2] is not None else GOLD)
         elif kind == "chat":
             self.say(f"[{e[1]}] {e[3]}", shade(C.FACTION_COLORS[e[2]], 1.8), 14.0)
-        elif kind == "hit":
-            self.add("num", 0.8, e[1], e[2], e[3], e[4])
-        elif kind == "arrow":
-            self.add("arrow", 0.22, *e[1:5])
-        elif kind == "slash":
-            self.add("slash", 0.18, e[1], e[2], e[3])
-        elif kind == "skill":
-            self.add("skill", 0.6, e[1], e[2], e[3])
-        elif kind == "shout":
-            self.add("shout", 1.4, e[1], e[2], e[3])
         elif kind == "die":
-            self.add("die", 0.7, e[1], e[2], e[3])
+            self.fx.append(["die", 2.2, 2.2, e[1], e[2], e[3]])
         elif kind == "capture":
-            self.banner = [f"{C.FACTION_NAMES[e[3]]}, {e[4]} 점령!",
-                           shade(C.FACTION_COLORS[e[3]], 1.5), 3.0]
+            self.banner = [f"{C.FACTION_NAMES[e[3]]}, {e[4]} 점령!", shade(C.FACTION_COLORS[e[3]], 1.6), 3.0]
 
     def update(self, dt):
         self.clock += dt
-        k = 1 - math.exp(-dt * 16)
-        for p in self.pos.values():
-            p[0] += (p[2] - p[0]) * k
-            p[1] += (p[3] - p[1]) * k
+        k = 1 - math.exp(-dt * 9)
+        stations = self._stations()
+        for uid, p in self.pos.items():
+            tx, ty = stations.get(uid, (p[2], p[3]))
+            p[0] += (tx - p[0]) * k
+            p[1] += (ty - p[1]) * k
         for f in self.fx:
             f[1] -= dt
         self.fx = [f for f in self.fx if f[1] > 0]
@@ -101,476 +103,399 @@ class GameView:
                 self.banner = None
 
 
-def bar(surface, rect, ratio, color):
-    """통통한 만화풍 게이지."""
-    radius = rect.height // 2
-    pygame.draw.rect(surface, INK, rect.inflate(4, 4), border_radius=radius + 2)
-    pygame.draw.rect(surface, (90, 62, 52), rect, border_radius=radius)
-    inner = rect.copy()
-    inner.width = int(rect.width * max(0.0, min(1.0, ratio)))
-    if inner.width > 2:
-        pygame.draw.rect(surface, color, inner, border_radius=radius)
-        shine = pygame.Rect(inner.x + 2, inner.y + 1, max(0, inner.width - 4), max(1, inner.height // 3))
-        pygame.draw.rect(surface, shade(color, 1.45), shine, border_radius=radius)
-
-
-def faction_of(me, state):
-    return next(g["f"] for g in state["g"] if g["id"] == me["id"])
-
-
 class Renderer:
     def __init__(self, screen):
         self.screen = screen
-        self.ground = art.build_ground()
-        self.left, self.top = art.iso_bounds()[:2]
-        # 화면에서 빨리 골라 그리도록 지물을 투영해 칸에 담아 둔다
-        self.cells = {}
-        for x, y, image, (ax, ay) in art.build_props():
-            sx, sy = iso.project(x, y)
-            self.cells.setdefault((int(sx // 256), int(sy // 256)), []).append((sy, sx, image, ax, ay))
-        gw, gh = self.ground.get_size()
-        self.mini_scale = 250 / gw
-        self.mini = pygame.transform.smoothscale(self.ground, (250, int(gh * self.mini_scale)))
-        self.overlay = pygame.Surface((W, H), pygame.SRCALPHA)
-        self.glow = pygame.Surface((W, H))                # 더하기로 겹치는 빛
-        self.grade = self._make_grade()
-        self.camx = self.camy = 0
-        self.mine_at = None
-        mh = self.mini.get_height()
-        self.highlights = {
-            "skills": pygame.Rect(786, H - 92, 182, 80),
-            "army": pygame.Rect(326, H - 90, 262, 78),
-            "orders": pygame.Rect(592, H - 88, 188, 76),
-            "score": pygame.Rect(W / 2 - 340, 4, 680, 84),
-            "minimap": pygame.Rect(W - 272, H - mh - 22, 266, mh + 18),
-        }
+        self.scene = scene3d.BattleScene()
+        self.glow = pygame.Surface((W, H))
+        self.portraits = {}
+        self.icons = {}
+        self.mini_scale = 214 / C.MAP_W
+        self.mini_base = self._mini_terrain()
+        self.mini_rect = pygame.Rect(14, H - self.mini_base.get_height() - 14, *self.mini_base.get_size())
+        self.roster = []                 # (Rect, 부대 id)
+        self.buttons = {}                # 이름 -> Rect
+        self.blocks = []                 # 지도 클릭을 막는 화면 판
+        self.army_marks = []             # (화면 x, y, 부대)
+        self.city_marks = []
 
-    @staticmethod
-    def _make_grade():
-        """노을빛 색감과 가장자리 어둠."""
-        small = pygame.Surface((64, 36), pygame.SRCALPHA)
-        for x in range(64):
-            for y in range(36):
-                d = math.hypot((x - 31.5) / 32, (y - 17.5) / 18)
-                edge = max(0.0, min(1.0, (d - 0.62) / 0.75))
-                if edge > 0:
-                    small.set_at((x, y), (18, 6, 24, int(170 * edge)))
-                else:
-                    small.set_at((x, y), (255, 150, 80, int(30 * max(0.0, 1 - (y / 36) * 2.2))))
-        return pygame.transform.smoothscale(small, (W, H))
+    def _mini_terrain(self):
+        k = self.mini_scale
+        surface = pygame.Surface((int(C.MAP_W * k), int(C.MAP_H * k)))
+        surface.fill((44, 36, 34))
+        for row in range(C.ROWS):
+            for col in range(C.COLS):
+                x, y = hexmap.center(col, row)
+                pts = [((x + math.cos(math.radians(60 * i + 30)) * C.HEX) * k,
+                        (y + math.sin(math.radians(60 * i + 30)) * C.HEX) * k) for i in range(6)]
+                pygame.draw.polygon(surface, TERRAIN_COLORS[hexmap.terrain(col, row)], pts)
+        return surface
 
-    def to_screen(self, x, y):
-        sx, sy = iso.project(x, y)
-        return sx - self.camx, sy - self.camy
+    def portrait(self, faction, name, size):
+        key = (faction, name, size)
+        if key not in self.portraits:
+            self.portraits[key] = scene3d.portrait(faction, name, size)
+        return self.portraits[key]
 
-    # ------------------------------------------------------------- 전장
-    def draw(self, view, chat_line=None, show_help=False, tutorial=None):
+    # ---------------------------------------------------------------- 그리기
+    def draw(self, view, ui, tutorial=None):
         screen = self.screen
         state = view.state
-        me = state.get("me")
-        focus = view.pos.get(me["id"]) if me else None
-        fx, fy = (focus[0], focus[1]) if focus else C.CENTER
-        px, py = iso.project(fx, fy)
-        gw, gh = self.ground.get_size()
-        self.camx = int(max(self.left, min(self.left + gw - W, px - W / 2)))
-        self.camy = int(max(self.top, min(self.top + gh - H, py - H / 2 - 30)))
-        self.mine_at = (px, py) if focus else None
-        screen.blit(self.ground, (0, 0), (self.camx - self.left, self.camy - self.top, W, H))
+        me = state["me"]
+        selected = ui.get("selected")
+        owners = {c["id"]: c["owner"] for c in state["c"]}
+        scene = self.scene
+        scene.set_cities(owners)
+        armies, routes = [], []
+        for a in state["a"]:
+            x, y = view.pos[a["id"]][:2]
+            armies.append((a["id"], a["f"], a["k"], a["t"], a["n"], x, y, a["h"], a["move"], a["fight"]))
+            if a["path"]:
+                routes.append(([(x, y), *a["path"]], a["id"] == selected))
+        scene.set_armies(armies, view.clock, selected, me)
+        scene.set_paths(routes, view.clock)
+        screen.blit(scene.render(), (0, 0))
 
-        self.overlay.fill((0, 0, 0, 0))
-        for p, spec in zip(state["p"], C.POINTS):
-            self._point_ground(p, spec)
-        screen.blit(self.overlay, (0, 0))
-
-        self._scene(view, state, me)
-        self.overlay.fill((0, 0, 0, 0))
         self.glow.fill((0, 0, 0))
-        self._effects(view)
-        screen.blit(self.overlay, (0, 0))
+        self._combat(view, state)
         screen.blit(self.glow, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-        screen.blit(self.grade, (0, 0))
-        for p, spec in zip(state["p"], C.POINTS):
-            self._point_label(view, p, spec)
-        self._effect_labels(view)
+        self._city_labels(view, state, tutorial)
+        self._army_labels(view, state, selected)
+        self._deaths(view)
 
-        if tutorial and tutorial.active and me:
-            self._guide_arrow(view, tutorial, fx, fy)
-        self._hud(view, state, me)
-        self._log(view, chat_line)
-        self._minimap(state, me, tutorial, view.clock)
-        if tutorial and tutorial.active and me and state["winner"] is None:
-            self._tutorial(view, tutorial, faction_of(me, state))
-        elif show_help:
+        self.blocks = []
+        self.buttons = {}
+        self._top_bar(state, me)
+        self._roster(state, me, selected)
+        self._selected_panel(state, me, selected)
+        self._minimap(view, state, me, tutorial)
+        self._log(view, ui.get("chat"))
+        if tutorial and tutorial.active and state["winner"] is None:
+            self._tutorial(view, tutorial, me)
+        elif ui.get("help"):
             self._help()
         self._banners(view, state, me)
 
-    def _ellipse(self, x, y, radius):
-        """월드의 원은 화면에서 납작한 타원이 된다."""
-        sx, sy = self.to_screen(x, y)
-        rx, ry = radius * iso.SCALE, radius * iso.SCALE * iso.TILT
-        return pygame.Rect(sx - rx, sy - ry, rx * 2, ry * 2)
-
-    def _point_ground(self, p, spec):
-        _, _, x, y, r, _, _ = spec
-        rect = self._ellipse(x, y, r)
-        if not rect.colliderect(self.screen.get_rect()):
-            return
-        col = C.FACTION_COLORS[p["owner"]]
-        pygame.draw.ellipse(self.overlay, (*col, 60), rect, 16)
-        pygame.draw.ellipse(self.overlay, (*shade(col, 1.3), 190), rect.inflate(-8, -6), 3)
-        if p["cap"] is not None:
-            c2 = shade(C.FACTION_COLORS[p["cap"]], 1.5)
-            end, start = math.pi / 2, math.pi / 2 - math.tau * p["prog"]
-            pygame.draw.arc(self.overlay, (*c2, 250), rect.inflate(-24, -16), start, end, 9)
-
-    def _point_label(self, view, p, spec):
-        _, name, x, y, r, _, castle = spec
-        sx, sy = self.to_screen(x, y)
-        if not (-140 < sx < W + 140 and 40 < sy < H + 200):
-            return
-        screen = self.screen
-        col = C.FACTION_COLORS[p["owner"]]
-        pygame.draw.line(screen, INK, (sx, sy), (sx, sy - 118), 6)
-        pygame.draw.line(screen, (150, 108, 70), (sx, sy), (sx, sy - 118), 2)
-        wave = [math.sin(view.clock * 4 + i) * 5 for i in range(3)]
-        pts = [(sx + 2, sy - 116), (sx + 30, sy - 110 + wave[0]), (sx + 60, sy - 110 + wave[1]),
-               (sx + 54, sy - 76 + wave[2]), (sx + 30, sy - 74 + wave[0]), (sx + 2, sy - 76)]
-        pygame.draw.polygon(screen, shade(col, 0.85), pts)
-        pygame.draw.lines(screen, GOLD, True, pts, 2)
-        text(screen, C.FACTION_HANJA[p["owner"]], (sx + 29, sy - 94), 25, CREAM, anchor="center")
-        pygame.draw.circle(screen, GOLD, (sx, sy - 120), 5)
-        label = name
-        if p["cap"] is not None:
-            label += f"  점령 {int(p['prog'] * 100)}%"
-        elif castle and not any(o for f, o in enumerate(p["open"]) if f != p["owner"]):
-            label += "  (성문 굳게 닫힘)"
-        text(screen, label, (sx, sy + 8), 19, CREAM, anchor="midtop")
-
-    def _scene(self, view, state, me):
-        """지물과 인물을 뒤에서 앞 순서로 함께 그린다."""
-        screen = self.screen
-        camx, camy = self.camx, self.camy
-        items = []
-        for cx in range(int((camx - 300) // 256), int((camx + W + 300) // 256) + 1):
-            for cy in range(int((camy - 100) // 256), int((camy + H + 360) // 256) + 1):
-                for sy, sx, image, ax, ay in self.cells.get((cx, cy), ()):
-                    items.append((sy, 0, sx, image, ax, ay, None))
-        my_faction = faction_of(me, state) if me else None
-        units = [(u[0], C.KINDS[u[1]], u[2], u[5], u[6], u[7], None) for u in state["u"]]
-        units += [(g["id"], "general", g["f"], g["hp"], g["face"], g["sw"], g) for g in state["g"] if g["alive"]]
-        for uid, kind, faction, hp, heading, swinging, g in units:
-            p = view.pos[uid]
-            sx, sy = iso.project(p[0], p[1])
-            if not (-120 < sx - camx < W + 120 and -60 < sy - camy < H + 180):
+    def _combat(self, view, state):
+        glow = self.glow
+        for a in state["a"]:
+            if not a["fight"]:
                 continue
-            side, back = iso.facing(heading)
-            if swinging:
-                since = view.clock - view.swings.setdefault(uid, view.clock)
-                frame = 4 if since < 0.09 else 5
+            x, y = view.pos[a["id"]][:2]
+            tx, ty = a["fight"]
+            x0, y0 = self.scene.project(x, y, 22)
+            x1, y1 = self.scene.project(tx, ty, 22)
+            if not (-100 < x0 < W + 100 and -100 < y0 < H + 100):
+                continue
+            beat = (view.clock * 2.4 + a["id"] * 0.37) % 1.0
+            if a["k"] == "bow":
+                for i in range(4):
+                    t = (beat + i * 0.23) % 1.0
+
+                    def at(k, spread=(i - 1.5) * 9):
+                        return (x0 + (x1 - x0) * k + spread, y0 + (y1 - y0) * k - math.sin(k * math.pi) * 46)
+
+                    pygame.draw.line(glow, (200, 170, 110), at(max(0, t - 0.1)), at(t), 2)
             else:
-                view.swings.pop(uid, None)
-                walking = view.moving.get(uid, 0) > view.clock
-                frame = int(view.clock * 9 + uid) % 4 if walking else 1
-            image, (ax, ay) = art.sprite(kind, faction, side, back, frame, g["n"] if g else None)
-            items.append((sy, uid, sx, image, ax, ay, (kind, faction, hp, g)))
-        items.sort(key=lambda it: (it[0], it[1]))
+                cx, cy = x0 + (x1 - x0) * 0.5, y0 + (y1 - y0) * 0.5
+                power = 1 - beat
+                pygame.draw.circle(glow, (int(150 * power), int(96 * power), int(30 * power)), (cx, cy), 6 + 14 * beat)
+                for i in range(7):
+                    ang = i * math.tau / 7 + a["id"]
+                    r0, r1 = 8 + 26 * beat, 14 + 44 * beat
+                    pygame.draw.line(glow, (int(255 * power), int(200 * power), int(90 * power)),
+                                     (cx + math.cos(ang) * r0, cy + math.sin(ang) * r0 * 0.6),
+                                     (cx + math.cos(ang) * r1, cy + math.sin(ang) * r1 * 0.6), 2)
 
-        labels = []
-        for sy, uid, sx, image, ax, ay, info in items:
-            x, y = int(sx - camx), int(sy - camy)
-            if info is None:
-                # 성벽이나 나무가 내 장군을 가리면 비쳐 보이게 한다
-                if (self.mine_at and sy > self.mine_at[1]
-                        and abs(sx - self.mine_at[0]) < image.get_width() * 0.4
-                        and sy - self.mine_at[1] < ay):
-                    image = image.copy()
-                    image.set_alpha(120)
-                screen.blit(image, (x - ax, y - ay))
-                continue
-            kind, faction, hp, g = info
-            if g:
-                mine = me and uid == me["id"]
-                ring = pygame.Rect(x - 40, y - 17, 80, 34)
-                pygame.draw.ellipse(screen, GOLD if mine else shade(C.FACTION_COLORS[faction], 1.3), ring,
-                                    4 if mine else 2)
-                if g["buff"]:
-                    pygame.draw.ellipse(screen, (255, 140, 50), ring.inflate(18, 8), 3)
-                labels.append((x, y, g, mine))
-            screen.blit(image, (x - ax, y - ay))
-            if not g and hp < 100:
-                bar(screen, pygame.Rect(x - 14, y - (112 if kind == "cav" else 90), 28, 4), hp / 100,
-                    (118, 210, 90) if faction == my_faction else (230, 82, 60))
-        for x, y, g, mine in labels:
-            col = GOLD if mine else shade(C.FACTION_COLORS[g["f"]], 1.8)
-            text(screen, f"{g['n']}  Lv.{g['lv']}", (x, y - 136), 17, col, anchor="midbottom")
-            bar(screen, pygame.Rect(x - 36, y - 136, 72, 7), g["hp"] / 100,
-                (118, 210, 90) if mine else (230, 82, 60))
-
-    def _spark(self, x, y, angle, length, col, width=2):
-        end = (x + math.cos(angle) * length, y + math.sin(angle) * length * 0.7)
-        pygame.draw.line(self.glow, col, (x, y), end, width)
-
-    def _effects(self, view):
-        o, glow = self.overlay, self.glow
-
-        def lit(r, g, b, k):
-            return int(r * k), int(g * k), int(b * k)
-
-        for f in view.fx:
-            kind, life, total = f[0], f[1], f[2]
-            t = 1 - life / total
-            fade = max(0.0, 1 - t)
-            if kind == "arrow":
-                x1, y1 = self.to_screen(f[3], f[4])
-                x2, y2 = self.to_screen(f[5], f[6])
-
-                def at(k):
-                    return (x1 + (x2 - x1) * k, y1 - 46 + (y2 - y1) * k - math.sin(k * math.pi) * 40)
-
-                head = at(t)
-                pygame.draw.line(o, (40, 24, 14, 255), at(max(0.0, t - 0.24)), head, 3)
-                pygame.draw.line(glow, (90, 70, 40), at(max(0.0, t - 0.5)), head, 2)
-            elif kind == "slash":
-                sx, sy = self.to_screen(f[3], f[4])
-                hx, hy = iso.project(math.cos(f[5] * math.pi / 4), math.sin(f[5] * math.pi / 4))
-                base = math.atan2(hy / iso.TILT, hx)
-                sweep = [base - 1.5 + i * 0.2 * (0.6 + t * 0.6) for i in range(15)]
-
-                def arc(a, r):
-                    return (sx + math.cos(a) * r, sy - 40 + math.sin(a) * r * 0.62)
-
-                outer = [arc(a, 104) for a in sweep]
-                inner = [arc(a, 104 - 40 * math.sin(i / 14 * math.pi)) for i, a in enumerate(sweep)]
-                pygame.draw.polygon(glow, lit(150, 92, 24, fade), outer + inner[::-1])
-                pygame.draw.lines(glow, lit(255, 224, 140, fade), False, outer, 4)
-                for a in sweep[2::2]:
-                    px, py = arc(a, 100)
-                    self._spark(px, py, a, 26 * fade + 4, lit(255, 190, 70, fade))
-            elif kind == "die":
-                x, y = self.to_screen(f[3], f[4])
-                for i in range(6):                             # 흙먼지
-                    a = i * math.tau / 6 + f[3]
-                    pos = (x + math.cos(a) * 30 * t, y - 14 + math.sin(a) * 14 * t - 10 * t)
-                    pygame.draw.circle(o, (176, 150, 116, int(130 * fade)), pos, 6 + 9 * t)
-            elif kind == "skill":
-                name = f[3]
-                sx, sy = self.to_screen(f[4], f[5])
-                if name == "q":
-                    r = 60 + 130 * t
-                    ring = pygame.Rect(sx - r, sy - 34 - r * 0.56, r * 2, r * 1.12)
-                    pygame.draw.ellipse(glow, lit(220, 150, 50, fade), ring, 14)
-                    pygame.draw.ellipse(glow, lit(255, 240, 190, fade), ring.inflate(-22, -14), 4)
-                    for i in range(34):
-                        a = i * math.tau / 34 + i * i * 0.7
-                        self._spark(sx + math.cos(a) * r * 0.7, sy - 34 + math.sin(a) * r * 0.4, a,
-                                    60 * fade + 8, lit(255, 196, 80, fade), 3)
-                elif name == "e":
-                    for k in (1.0, 0.72, 0.44):
-                        pygame.draw.ellipse(glow, lit(200, 100, 30, fade * k),
-                                            self._ellipse(f[4], f[5], 300 * t * k + 20), 9)
-                    for i in range(14):                        # 솟는 기세
-                        a = i * math.tau / 14
-                        x, y = sx + math.cos(a) * 60, sy + math.sin(a) * 34
-                        pygame.draw.line(glow, lit(190, 120, 40, fade), (x, y - 100 * t), (x, y - 100 * t - 44), 4)
-                else:
-                    for i in range(9):
-                        y = sy - 80 + (i % 4) * 22
-                        pygame.draw.line(glow, lit(110, 150, 200, fade), (sx - 70 + i * 9, y), (sx - 20 + i * 9, y), 3)
-            elif kind == "num" and t < 0.3:                    # 타격 불꽃
-                x, y = self.to_screen(f[3], f[4])
-                power = 1 - t / 0.3
-                pygame.draw.circle(glow, lit(150, 110, 50, power), (x, y - 48), 8 + 16 * t)
-                for i in range(9):
-                    a = i * math.tau / 9 + f[3] * 0.13
-                    self._spark(x, y - 48, a, 14 + 110 * t, lit(255, 206, 110, power))
-
-    def _effect_labels(self, view):
-        for f in view.fx:
-            kind, life, total = f[0], f[1], f[2]
-            t = 1 - life / total
-            if kind == "num":
-                x, y = self.to_screen(f[3], f[4])
-                text(self.screen, str(f[5]), (x, y - 96 - 34 * t), 32 if t < 0.15 else 24, (255, 224, 110),
-                     title=True, anchor="center")
-            elif kind == "shout":
-                x, y = self.to_screen(f[3], f[4])
-                text(self.screen, f[5], (x, y - 180 - 14 * t), 24, (255, 232, 160), title=True,
-                     anchor="center")
-
-
-    # ------------------------------------------------------------- 화면 정보
-    def _hud(self, view, state, me):
+    def _city_labels(self, view, state, tutorial):
         screen = self.screen
-        panel(screen, (W / 2 - 336, 4, 672, 84), "wood")
-        for slot, faction in enumerate(C.FACTIONS):
-            x = W / 2 - 316 + slot * 122
-            score = state["score"][faction]
-            text(screen, f"{C.FACTION_HANJA[faction]} {C.FACTION_NAMES[faction]}  {score}", (x, 16), 19,
-                 shade(C.FACTION_COLORS[faction], 1.8))
-            bar(screen, pygame.Rect(x + 2, 50, 104, 11), score / C.WAR_SCORE_TO_WIN, C.FACTION_COLORS[faction])
-        for i, (p, spec) in enumerate(zip(state["p"], C.POINTS)):
-            cx = W / 2 + 62 + i * 39
-            size = 14 if spec[6] else 11
-            pygame.draw.circle(screen, INK, (cx, 34), size + 4)
-            ring = shade(C.FACTION_COLORS[p["cap"]], 1.4) if p["cap"] is not None else (238, 204, 140)
-            pygame.draw.circle(screen, ring, (cx, 34), size + 1)
-            pygame.draw.circle(screen, C.FACTION_COLORS[p["owner"]], (cx, 34), size - 3)
-            text(screen, spec[1], (cx, 62), 13, anchor="center", weight=3)
-        left = state["left"]
-        text(screen, f"남은 시간 {left // 60}:{left % 60:02d}", (W / 2, 103), 18, anchor="center")
+        self.city_marks = []
+        wanted = tutorial.target[0] if tutorial and tutorial.active and tutorial.step[0] in ("attack", "capture") else None
+        for info, spec in zip(state["c"], C.CITIES):
+            x, y = hexmap.center(spec[2], spec[3])
+            sx, sy = self.scene.project(x, y, 20)
+            if not (-80 < sx < W + 80 and -60 < sy < H + 100):
+                if info["id"] == wanted:
+                    self._edge_arrow(view, sx, sy)
+                continue
+            self.city_marks.append((sx, sy, info["id"], spec))
+            lx, ly = self.scene.project(x, y, 130 if spec[5] else 100)
+            owner = info["owner"]
+            color = C.FACTION_COLORS[owner]
+            name = f"{C.FACTION_HANJA[owner]} {spec[1]}" + (" · 본거지" if spec[5] else "")
+            width = int(toon.text_width(name, 18)) + 30
+            box = pygame.Rect(lx - width / 2, ly - 24, width, 28)
+            pygame.draw.rect(screen, (28, 18, 16), box.inflate(4, 4), border_radius=8)
+            pygame.draw.rect(screen, shade(color, 0.72), box, border_radius=6)
+            pygame.draw.rect(screen, GOLD if spec[5] else MUTED, box, 2, border_radius=6)
+            text(screen, name, box.center, 18, CREAM, anchor="center", weight=3)
+            bar(screen, pygame.Rect(lx - 44, ly + 8, 88, 6), info["g"] / info["max"], (222, 190, 110))
+            if info["alarm"] and int(view.clock * 4) % 2:
+                text(screen, "공격받는 중!", (lx, ly - 38), 17, (255, 130, 100), anchor="center")
+            if info["id"] == wanted:
+                lift = math.sin(view.clock * 6) * 8
+                pts = [(lx - 16, ly - 70 + lift), (lx + 16, ly - 70 + lift), (lx, ly - 46 + lift)]
+                pygame.draw.polygon(screen, GOLD, pts)
+                pygame.draw.polygon(screen, INK, pts, 3)
 
-        if not me:
+    def _edge_arrow(self, view, sx, sy):
+        angle = math.atan2(sy - H / 2, sx - W / 2)
+        cx, cy = W / 2 + math.cos(angle) * (300 + math.sin(view.clock * 6) * 10), H / 2 + math.sin(angle) * 240
+        pts = [(cx + math.cos(angle + turn) * r, cy + math.sin(angle + turn) * r)
+               for turn, r in ((0, 34), (2.4, 26), (math.pi, 10), (-2.4, 26))]
+        pygame.draw.polygon(self.screen, GOLD, pts)
+        pygame.draw.polygon(self.screen, INK, pts, 3)
+
+    def _army_labels(self, view, state, selected):
+        screen = self.screen
+        self.army_marks = []
+        for a in sorted(state["a"], key=lambda a: view.pos[a["id"]][1]):
+            x, y = view.pos[a["id"]][:2]
+            sx, sy = self.scene.project(x, y, 14)
+            if not (-60 < sx < W + 60 and -40 < sy < H + 80):
+                continue
+            self.army_marks.append((sx, sy, a))
+            lx, ly = self.scene.project(x, y, 66)
+            color = C.FACTION_COLORS[a["f"]]
+            box = pygame.Rect(lx - 48, ly - 36, 96, 38)
+            pygame.draw.rect(screen, (24, 16, 14), box.inflate(4, 4), border_radius=7)
+            pygame.draw.rect(screen, shade(color, 0.6), box, border_radius=5)
+            if a["id"] == selected:
+                pygame.draw.rect(screen, GOLD, box.inflate(6, 6), 3, border_radius=9)
+            text(screen, a["n"], (box.x + 6, box.y + 3), 15, CREAM, weight=3)
+            text(screen, f"{a['t']}", (box.right - 5, box.y + 5), 13, (255, 236, 170), anchor="topright", weight=3)
+            bar(screen, pygame.Rect(box.x + 7, box.y + 28, 82, 5), a["t"] / a["max"], shade(color, 1.35))
+
+    def _deaths(self, view):
+        for f in view.fx:
+            t = 1 - f[1] / f[2]
+            sx, sy = self.scene.project(f[3], f[4], 60)
+            text(self.screen, "장수 전사", (sx, sy - 40 * t), 26, shade(C.FACTION_COLORS[f[5]], 1.8), title=True,
+                 anchor="center")
+
+    def _top_bar(self, state, me):
+        screen = self.screen
+        box = pygame.Rect(8, 6, W - 16, 44)
+        panel(screen, box, "wood")
+        self.blocks.append(box)
+        text(screen, f"{C.FACTION_HANJA[me]} {C.LORD_NAMES[me]}", (26, 28), 24, GOLD, title=True, anchor="midleft")
+        held = sum(c["owner"] == me for c in state["c"])
+        income = sum(C.HQ_INCOME if spec[5] else C.TOWN_INCOME
+                     for c, spec in zip(state["c"], C.CITIES) if c["owner"] == me)
+        text(screen, f"군량 {state['food'][me]:,}  (+{int(income)}/초)", (158, 28), 19, anchor="midleft")
+        text(screen, f"성 {held}/{len(C.CITIES)}", (418, 28), 19, anchor="midleft")
+        x = 516
+        for f in C.FACTIONS:
+            if f == me:
+                continue
+            color = shade(C.FACTION_COLORS[f], 1.8)
+            if f in state["fallen"]:
+                label = f"{C.LORD_NAMES[f]} 멸망"
+            else:
+                alive = sum(a["f"] == f for a in state["a"])
+                label = f"{C.LORD_NAMES[f]}  성 {sum(c['owner'] == f for c in state['c'])} · 장수 {alive}"
+            text(screen, label, (x, 28), 18, color, anchor="midleft")
+            x += 196
+        left = state["left"]
+        text(screen, f"남은 시간 {left // 60}:{left % 60:02d}", (W - 26, 28), 19, anchor="midright")
+
+    def _state_word(self, a, cities):
+        if a["fight"]:
+            return "교전 중", (255, 140, 100)
+        if a["order"] and a["order"][0] == "city":
+            name = next(c[1] for c in C.CITIES if c[0] == a["order"][1])
+            own = cities[a["order"][1]] == a["f"]
+            if a["move"]:
+                return f"{name}{'로 귀환' if own else ' 공략'}", GOLD
+        if a["move"]:
+            return "진군 중", GOLD
+        if a["home"]:
+            return ("병력 보충" if a["t"] < a["max"] else "성내 대기"), (150, 220, 140)
+        return "야영", MUTED
+
+    def _roster(self, state, me, selected):
+        screen = self.screen
+        cities = {c["id"]: c["owner"] for c in state["c"]}
+        by_name = {a["n"]: a for a in state["a"] if a["f"] == me}
+        self.roster = []
+        box = pygame.Rect(W - 232, 58, 224, 24 + 72 * len(C.GENERALS[me]))
+        panel(screen, box, "wood")
+        self.blocks.append(box)
+        text(screen, "장수", (box.centerx, box.y + 14), 17, GOLD, anchor="center")
+        for i, spec in enumerate(C.GENERALS[me]):
+            name, kind = spec[0], spec[3]
+            row = pygame.Rect(box.x + 8, box.y + 27 + i * 72, box.width - 16, 68)
+            a = by_name.get(name)
+            chosen = a is not None and a["id"] == selected
+            pygame.draw.rect(screen, (86, 58, 40) if chosen else (44, 30, 28), row, border_radius=8)
+            pygame.draw.rect(screen, GOLD if chosen else (104, 80, 52), row, 2, border_radius=8)
+            face = self.portrait(me, name, 58)
+            screen.blit(face, (row.x + 5, row.y + 5))
+            x = row.x + 70
+            text(screen, f"{i + 1} {name}", (x, row.y + 4), 18, CREAM if a else (130, 112, 100), weight=3)
+            text(screen, C.KIND_NAMES[kind], (row.right - 8, row.y + 6), 13, MUTED, anchor="topright", weight=3)
+            if a:
+                self.roster.append((row, a["id"]))
+                bar(screen, pygame.Rect(x + 2, row.y + 33, 124, 7), a["t"] / a["max"],
+                    (110, 200, 90) if a["t"] > a["max"] * 0.4 else (226, 90, 66))
+                word, color = self._state_word(a, cities)
+                text(screen, word, (x, row.y + 44), 13, color, weight=3)
+                text(screen, str(a["t"]), (row.right - 8, row.y + 44), 13, anchor="topright", weight=3)
+            else:
+                shade_box = pygame.Surface(face.get_size(), pygame.SRCALPHA)
+                pygame.draw.circle(shade_box, (20, 10, 10, 190), (29, 29), 28)
+                screen.blit(shade_box, (row.x + 5, row.y + 5))
+                text(screen, "전사", (x, row.y + 34), 18, (210, 90, 76), title=True)
+
+    def _selected_panel(self, state, me, selected):
+        a = next((a for a in state["a"] if a["id"] == selected and a["f"] == me), None)
+        if not a:
             return
-        faction = faction_of(me, state)
-        panel(screen, (318, H - 122, 660, 120), "wood")
-        text(screen, f"Lv.{me['lv']}", (336, H - 115), 26, GOLD, title=True)
-        bar(screen, pygame.Rect(404, H - 108, 244, 15), me["hp"] / me["max_hp"], (232, 72, 60))
-        text(screen, f"{me['hp']} / {me['max_hp']}", (526, H - 101), 14, anchor="center", weight=3)
-        bar(screen, pygame.Rect(404, H - 88, 244, 6), me["xp"] / me["next"], (96, 176, 250))
-        total = sum(me["army"].values())
-        text(screen, f"군자금 {me['gold']}", (664, H - 114), 20, GOLD)
-        text(screen, f"병력 {total}/{me['cap']}", (792, H - 114), 20)
-        text(screen, f"참수 {me['kills']}", (902, H - 112), 16)
-        x = 334
-        for key, kind in zip("ZXC", ("spear", "bow", "cav")):
-            face, (ax, ay) = art.sprite(kind, faction, 1, False, 1)
-            crop = face.subsurface(pygame.Rect(ax - 38, ay - (112 if kind == "cav" else 92), 84, 100))
-            screen.blit(pygame.transform.smoothscale(crop, (48, 57)), (x, H - 92))
-            text(screen, f"{me['army'][kind]}", (x + 52, H - 70), 24, title=True)
-            text(screen, f"{key} · {C.UNITS[kind]['cost']}금", (x + 8, H - 36), 14, (255, 226, 170), weight=3)
-            x += 86
-        text(screen, f"군령  {C.ORDERS[me['order']]}  (1·2·3)", (598, H - 80), 17)
-        form = C.FORMATIONS[me["form"]]
-        text(screen, f"진형  {form['name']}  (F)", (598, H - 56), 17)
-        text(screen, form["desc"], (598, H - 32), 12, (240, 214, 170), weight=3)
-        x = 796
-        for key, skill in C.SKILLS.items():
-            box = pygame.Rect(x, H - 85, 52, 66)
-            cd = me["cd"][key]
-            panel(screen, box.inflate(6, 4), "red" if cd <= 0 else "dim")
-            text(screen, key.upper(), (box.centerx, box.y + 24), 27, title=True, anchor="center")
-            label = skill["name"] if cd <= 0 else f"{cd:.0f}초"
-            text(screen, label, (box.centerx, box.y + 49), 13, anchor="center", weight=3)
-            x += 58
+        screen = self.screen
+        box = pygame.Rect(W / 2 - 250, H - 120, 500, 112)
+        panel(screen, box, "wood")
+        self.blocks.append(box)
+        screen.blit(self.portrait(me, a["n"], 84), (box.x + 10, box.y + 8))
+        x = box.x + 104
+        text(screen, a["n"], (x, box.y + 8), 25, GOLD, title=True)
+        text(screen, f"무력 {a['pow']}  통솔 {a['lead']}  {C.KIND_NAMES[a['k']]}", (x + 84, box.y + 16), 15, weight=3)
+        bar(screen, pygame.Rect(x + 2, box.y + 44, 200, 10), a["t"] / a["max"], (110, 200, 90))
+        text(screen, f"병력 {a['t']:,} / {a['max']:,}", (x, box.y + 60), 15, weight=3)
+        strong = C.KIND_NAMES[C.COUNTER[a["k"]]]
+        text(screen, f"{strong}에 강하다", (x, box.y + 78), 13, MUTED, weight=3)
+        for i, (name, label) in enumerate((("recall", "귀환 R"), ("stop", "정지 X"))):
+            button = pygame.Rect(box.right - 164 + i * 80, box.y + 40, 72, 44)
+            panel(screen, button, "red")
+            text(screen, label, button.center, 16, anchor="center", weight=3)
+            self.buttons[name] = button
+
+    def _minimap(self, view, state, me, tutorial):
+        screen = self.screen
+        rect, k = self.mini_rect, self.mini_scale
+        panel(screen, rect.inflate(14, 14), "wood")
+        self.blocks.append(rect.inflate(14, 14))
+        screen.blit(self.mini_base, rect)
+
+        def at(x, y):
+            return rect.x + x * k, rect.y + y * k
+
+        for info, spec in zip(state["c"], C.CITIES):
+            pos = at(*hexmap.center(spec[2], spec[3]))
+            size = 11 if spec[5] else 8
+            square = pygame.Rect(pos[0] - size / 2, pos[1] - size / 2, size, size)
+            pygame.draw.rect(screen, INK, square.inflate(4, 4))
+            pygame.draw.rect(screen, shade(C.FACTION_COLORS[info["owner"]], 1.2), square)
+        for a in state["a"]:
+            pos = at(*view.pos[a["id"]][:2])
+            pygame.draw.circle(screen, INK, pos, 4)
+            pygame.draw.circle(screen, shade(C.FACTION_COLORS[a["f"]], 1.7 if a["f"] == me else 1.2), pos, 3)
+        corners = [self.scene.pick_ground(sx, sy) for sx, sy in ((0, 0), (W, 0), (W, H), (0, H))]
+        if all(corners):
+            screen.set_clip(rect)
+            pygame.draw.lines(screen, CREAM, True, [at(*p) for p in corners], 1)
+            screen.set_clip(None)
+        if tutorial and tutorial.active and tutorial.step[0] in ("attack", "capture"):
+            spec = tutorial.target
+            pygame.draw.circle(screen, GOLD, at(*hexmap.center(spec[2], spec[3])), 10 + math.sin(view.clock * 7) * 3, 2)
+
+    def _log(self, view, chat):
+        screen = self.screen
+        y = self.mini_rect.top - 34
+        if chat is not None:
+            panel(screen, (8, y - 6, 320, 36))
+            tail = chat
+            while toon.text_width(tail, 16) > 260:
+                tail = tail[1:]
+            text(screen, f"말: {tail}_", (20, y), 16, CREAM, outline=None)
+            y -= 40
+        for value, color, _ in reversed(view.log):
+            for line in reversed(toon.wrap(value, 16, 330)):
+                text(screen, line, (14, y), 16, color, weight=3)
+                y -= 21
+
+    def _tutorial(self, view, tutorial, me):
+        screen = self.screen
+        _, _, _, highlight = tutorial.step
+        targets = {"roster": pygame.Rect(W - 232, 58, 224, 24 + 72 * len(C.GENERALS[me])),
+                   "minimap": self.mini_rect.inflate(14, 14), "buttons": pygame.Rect(W / 2 + 80, H - 84, 168, 52)}
+        if highlight:
+            grow = int(5 + math.sin(view.clock * 6) * 4)
+            pygame.draw.rect(screen, INK, targets[highlight].inflate(grow * 2 + 4, grow * 2 + 4), 8, border_radius=16)
+            pygame.draw.rect(screen, (255, 222, 80), targets[highlight].inflate(grow * 2, grow * 2), 4, border_radius=14)
+        area = pygame.Rect(10, 58, 452, 180)
+        praising = tutorial.praise > 0
+        panel(screen, area)
+        self.blocks.append(area)
+        screen.blit(self.portrait(me, C.FACTION_ADVISORS[me], 104), (area.x + 12, area.y + 18))
+        text(screen, C.FACTION_ADVISORS[me], (area.x + 64, area.y + 142), 18, anchor="center")
+        x = area.x + 128
+        text(screen, f"가르침 {tutorial.index + 1} / {len(STEPS)}", (x, area.y + 12), 14, (232, 178, 96), outline=None)
+        message = "훌륭하십니다!" if praising else tutorial.message
+        for i, line in enumerate(toon.wrap(message, 18, area.width - 146)):
+            text(screen, line, (x, area.y + 34 + i * 24), 18, CREAM, outline=None)
+        chip = pygame.Rect(x, area.bottom - 66, area.width - 142, 32)
+        panel(screen, chip.inflate(4, 6), "gold" if praising else "red")
+        hint = "성공!" if praising else tutorial.hint
+        size = 16 if toon.text_width(hint, 16) < chip.width - 14 else 13
+        text(screen, hint, chip.center, size, anchor="center", weight=3)
+        text(screen, "T : 건너뛰기", (area.right - 14, area.bottom - 14), 12, MUTED, anchor="midright", outline=None)
 
     def _help(self):
         screen = self.screen
-        lines = ["W A S D / 방향키 : 이동", "스페이스 : 무기 휘두르기", "Q 선풍참  E 고무  R 질주",
-                 "1 따르라  2 돌격  3 사수", "F : 진형 바꾸기", "Z 창병  X 궁병  C 기병",
-                 "Enter : 채팅  F12 : 화면 저장", "F1 : 튜토리얼 다시 보기", "H : 닫기   Esc 두 번 : 나가기",
-                 "", f"적 도성 함락 또는 천하 점수 {C.WAR_SCORE_TO_WIN}"]
-        panel(screen, (10, 118, 292, 66 + len(lines) * 23))
-        text(screen, "조작법", (156, 134), 24, BROWN, title=True, anchor="midtop", outline=None)
+        lines = ["장수 선택 : 클릭 / 1~5", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭",
+                 "R 귀환   X 정지", "Space : 선택한 장수 보기", "WASD·방향키·우클릭 끌기 : 화면",
+                 "휠 : 확대·축소   작은 지도 : 이동", "창병 > 기병 > 궁병 > 창병", "Enter : 채팅  F12 : 화면 저장",
+                 "F1 : 가르침 다시  H : 닫기", "Esc 두 번 : 나가기", "", "적의 본거지를 모두 차지하면 승리"]
+        box = pygame.Rect(10, 58, 318, 60 + len(lines) * 22)
+        panel(screen, box)
+        self.blocks.append(box)
+        text(screen, "조작법", (box.centerx, box.y + 12), 23, GOLD, title=True, anchor="midtop")
         for i, line in enumerate(lines):
-            text(screen, line, (28, 172 + i * 23), 17, BROWN, outline=None)
-
-    def _tutorial(self, view, tutorial, faction):
-        screen = self.screen
-        step, _, hint, highlight = tutorial.step
-        if highlight:
-            rect = self.highlights[highlight]
-            grow = int(5 + math.sin(view.clock * 6) * 4)
-            pygame.draw.rect(screen, INK, rect.inflate(grow * 2 + 4, grow * 2 + 4), 9, border_radius=18)
-            pygame.draw.rect(screen, (255, 232, 70), rect.inflate(grow * 2, grow * 2), 5, border_radius=16)
-        area = pygame.Rect(10, 120, 440, 196)
-        praising = tutorial.praise > 0
-        panel(screen, area)
-        bob = math.sin(view.clock * 3) * 2
-        screen.blit(art.portrait(faction, 112), (area.x + 12, area.y + 26 + bob))
-        text(screen, C.FACTION_ADVISORS[faction], (area.x + 68, area.y + 152), 19, anchor="center")
-        x = area.x + 134
-        text(screen, f"가르침 {tutorial.index + 1} / 9", (x, area.y + 14), 15, (232, 178, 96), outline=None)
-        message = "훌륭하십니다!" if praising else tutorial.message
-        for i, line in enumerate(toon.wrap(message, 19, area.width - 156)):
-            text(screen, line, (x, area.y + 38 + i * 25), 19, BROWN, outline=None)
-        chip = pygame.Rect(x, area.bottom - 64, area.width - 150, 34)
-        panel(screen, chip.inflate(4, 8), "gold" if praising else "red")
-        size = 17 if toon.text_width(hint, 17) < chip.width - 16 else 14
-        text(screen, "성공!" if praising else hint, chip.center, size, anchor="center", weight=3)
-        text(screen, "T : 튜토리얼 건너뛰기", (area.right - 16, area.bottom - 22), 13, (196, 164, 124),
-             anchor="midright", outline=None)
-
-    def _guide_arrow(self, view, tutorial, fx, fy):
-        if tutorial.step[0] not in ("march", "capture") or not tutorial.target:
-            return
-        tx, ty = tutorial.target[2], tutorial.target[3]
-        if math.hypot(tx - fx, ty - fy) < 200:
-            return
-        x0, y0 = self.to_screen(fx, fy)
-        x1, y1 = self.to_screen(tx, ty)
-        a = math.atan2(y1 - y0, x1 - x0)
-        reach = 150 + math.sin(view.clock * 7) * 9
-        cx, cy = x0 + math.cos(a) * reach, y0 - 40 + math.sin(a) * reach * 0.8
-        pts = [(cx + math.cos(a + turn) * r, cy + math.sin(a + turn) * r)
-               for turn, r in ((0, 36), (2.3, 28), (2.75, 14), (math.pi, 34), (-2.75, 14), (-2.3, 28))]
-        pygame.draw.polygon(self.screen, (255, 206, 70), pts)
-        pygame.draw.polygon(self.screen, INK, pts, 3)
-
-    def _log(self, view, chat_line):
-        y = H - 148
-        if chat_line is not None:
-            panel(self.screen, (8, y - 10, 304, 38))
-            tail = chat_line
-            while toon.text_width(tail, 17) > 240:
-                tail = tail[1:]
-            text(self.screen, f"말: {tail}_", (22, y - 3), 17, BROWN, outline=None)
-            y -= 42
-        for value, color, _ in reversed(view.log):
-            for line in reversed(toon.wrap(value, 16, 296)):
-                text(self.screen, line, (12, y), 16, color, weight=3)
-                y -= 21
-
-    def _minimap(self, state, me, tutorial, clock):
-        screen = self.screen
-        k = self.mini_scale
-        mw, mh = self.mini.get_size()
-        x0, y0 = W - mw - 14, H - mh - 13
-        panel(screen, (x0 - 10, y0 - 10, mw + 20, mh + 22), "wood")
-        screen.blit(self.mini, (x0, y0))
-
-        def at(x, y):
-            sx, sy = iso.project(x, y)
-            return x0 + (sx - self.left) * k, y0 + (sy - self.top) * k
-
-        for u in state["u"]:
-            screen.fill(shade(C.FACTION_COLORS[u[2]], 1.4), (*at(u[3], u[4]), 3, 3))
-        for p, spec in zip(state["p"], C.POINTS):
-            pos = at(spec[2], spec[3])
-            pygame.draw.circle(screen, INK, pos, 8)
-            pygame.draw.circle(screen, C.FACTION_COLORS[p["owner"]], pos, 6)
-        for g in state["g"]:
-            if g["alive"]:
-                mine = me and g["id"] == me["id"]
-                pos = at(g["x"], g["y"])
-                pygame.draw.circle(screen, INK, pos, 6 if mine else 5)
-                pygame.draw.circle(screen, GOLD if mine else shade(C.FACTION_COLORS[g["f"]], 1.6), pos,
-                                   5 if mine else 3)
-        if tutorial and tutorial.active and tutorial.target and tutorial.step[0] in ("march", "capture"):
-            pygame.draw.circle(screen, (255, 222, 90), at(tutorial.target[2], tutorial.target[3]),
-                               12 + math.sin(clock * 7) * 3, 3)
-        pygame.draw.rect(screen, CREAM, (x0 + (self.camx - self.left) * k, y0 + (self.camy - self.top) * k,
-                                         W * k, H * k), 2)
+            text(screen, line, (box.x + 18, box.y + 48 + i * 22), 16, CREAM, outline=None)
 
     def _banners(self, view, state, me):
         screen = self.screen
-        if state["winner"] is not None:
-            shadow = pygame.Surface((W, H), pygame.SRCALPHA)
-            shadow.fill((20, 10, 8, 140))
-            screen.blit(shadow, (0, 0))
-            winner = state["winner"]
-            won = me and faction_of(me, state) == winner
-            panel(screen, (W / 2 - 320, 180, 640, 280))
-            text(screen, "대 승 리" if won else "패  배", (W / 2, 262), 92,
-                 (255, 224, 80) if won else (190, 190, 204), title=True, anchor="center",
-                 weight=16, gradient_to=(236, 104, 40) if won else (120, 120, 140))
-            text(screen, f"{C.FACTION_NAMES[winner]}나라의 {C.FACTION_LORDS[winner]}, 천하를 손에 넣다",
-                 (W / 2, 356), 26, BROWN, anchor="center", outline=None)
-            text(screen, f"{state['reset']:.0f}초 뒤 다음 전투", (W / 2, 412), 20, BROWN, anchor="center",
-                 outline=None)
+        winner = state["winner"]
+        if winner is not None:
+            veil = pygame.Surface((W, H), pygame.SRCALPHA)
+            veil.fill((20, 10, 8, 150))
+            screen.blit(veil, (0, 0))
+            won = me == winner
+            panel(screen, (W / 2 - 320, 190, 640, 270))
+            text(screen, "천하통일" if won else "패  배", (W / 2, 268), 90,
+                 (255, 224, 80) if won else (190, 190, 204), title=True, anchor="center", weight=16,
+                 gradient_to=(236, 104, 40) if won else (120, 120, 140))
+            text(screen, f"{C.FACTION_LORDS[winner]}, 천하를 손에 넣다", (W / 2, 360), 26, CREAM, anchor="center")
+            text(screen, f"{state['reset']:.0f}초 뒤 새 판이 열립니다", (W / 2, 414), 20, MUTED, anchor="center")
+            return
+        if me in state["fallen"]:
+            text(screen, "본거지가 함락되었습니다", (W / 2, H / 2), 46, (255, 130, 110), title=True, anchor="center")
         elif view.banner:
-            text(screen, view.banner[0], (W / 2, 150), 42, view.banner[1], title=True, anchor="center")
-        if me and me["dead"] > 0:
-            text(screen, "장군이 쓰러졌다!", (W / 2, H / 2 - 40), 52, (255, 120, 90), title=True,
-                 anchor="center")
-            text(screen, f"{me['dead']:.0f}초 뒤 도성에서 다시 일어섭니다", (W / 2, H / 2 + 16), 24,
-                 anchor="center")
+            text(screen, view.banner[0], (W / 2, 120), 40, view.banner[1], title=True, anchor="center")
+
+    # ---------------------------------------------------------------- 클릭
+    def pick(self, pos):
+        """화면의 점이 무엇인지: (종류, 값)."""
+        for name, rect in self.buttons.items():
+            if rect.collidepoint(pos):
+                return "button", name
+        for rect, uid in self.roster:
+            if rect.collidepoint(pos):
+                return "roster", uid
+        if self.mini_rect.collidepoint(pos):
+            return "minimap", ((pos[0] - self.mini_rect.x) / self.mini_scale, (pos[1] - self.mini_rect.y) / self.mini_scale)
+        if any(rect.collidepoint(pos) for rect in self.blocks):
+            return "panel", None
+        near = [(math.hypot(pos[0] - sx, pos[1] - sy), a) for sx, sy, a in self.army_marks]
+        near = [n for n in near if n[0] < 38]
+        if near:
+            return "army", min(near, key=lambda n: n[0])[1]
+        ground = self.scene.pick_ground(*pos)
+        if ground:
+            for spec in C.CITIES:
+                x, y = hexmap.center(spec[2], spec[3])
+                half = 128 if spec[5] else 90
+                if abs(ground[0] - x) < half and abs(ground[1] - y) < half:
+                    return "city", spec[0]
+            return "ground", ground
+        return "panel", None
