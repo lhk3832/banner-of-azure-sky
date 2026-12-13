@@ -23,5 +23,5 @@ if __name__ == "__main__":
         results = list(pool.map(battle, range(24)))
     for seed, winner, sec, reason in results:
         print(f"seed={seed} winner={winner} sec={sec} {reason}")
-    print("청룡 승:", sum(r[1] == C.BLUE for r in results), "적호 승:", sum(r[1] == C.RED for r in results),
-          "본성 함락:", sum(r[3] == "적의 본성 함락" for r in results))
+    print({C.FACTION_NAMES[f]: sum(r[1] == f for r in results) for f in C.FACTIONS},
+          "도성 함락:", sum(r[3] == "적의 본성 함락" for r in results))

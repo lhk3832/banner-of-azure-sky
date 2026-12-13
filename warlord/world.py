@@ -13,10 +13,26 @@ def dist(ax, ay, bx, by):
 
 
 def in_water(x, y):
-    for rx in C.RIVERS_X:
-        if abs(x - rx) < C.RIVER_HALF_W:
-            return all(abs(y - by) > C.BRIDGE_HALF_H for by in C.BRIDGES_Y)
+    for river in C.RIVERS:
+        dx, dy = x - river["mid"][0], y - river["mid"][1]
+        along = dx * river["t"][0] + dy * river["t"][1]
+        across = dx * river["n"][0] + dy * river["n"][1]
+        if abs(across) < C.RIVER_HALF_W and C.BRIDGE_HALF_W < abs(along) <= C.RIVER_HALF_LEN:
+            return True
     return False
+
+
+def josa(word, with_final, without_final):
+    """받침에 맞는 조사를 붙인다. 예: josa("낙양", "을", "를")"""
+    code = ord(word[-1]) - 0xAC00
+    return word + (with_final if 0 <= code < 11172 and code % 28 else without_final)
+
+
+def segments_cross(p, q, a, b):
+    """선분 pq 와 ab 가 서로 가로지르는지."""
+    def turn(o, u, v):
+        return (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+    return turn(a, b, p) * turn(a, b, q) < 0 and turn(p, q, a) * turn(p, q, b) < 0
 
 
 class Unit:
@@ -31,7 +47,7 @@ class Unit:
         self.cool = random.random()
         self.target = None
         self.think = random.random() * 0.3
-        self.face = 1 if faction != C.RED else -1
+        self.face = 1 if x < C.CENTER[0] else -1
         self.swing = 0.0            # 공격 동작 표시 시간
         self.home = (x, y)
         self.alive = True
@@ -59,7 +75,7 @@ class General(Unit):
         self.army = []
         self.brain = 0.0
         self.goal = None
-        self.lane = random.choice(["north", "center", "south"])
+        self.lane = random.choice(C.MIDDLE_IDS)
 
     @property
     def cap(self):
@@ -80,6 +96,7 @@ class General(Unit):
 class Point:
     def __init__(self, spec):
         self.id, self.name, self.x, self.y, self.radius, self.owner, self.castle = spec
+        self.home_of = self.owner if self.castle else None
         self.progress = 0.0
         self.capturer = None
         self.tower_cool = 0.0
@@ -110,11 +127,11 @@ class World:
         self.winner = None
         self.reset_timer = 0.0
         self.clock = 0.0
-        self.score = [0.0, 0.0]
+        self.score = [0.0] * len(C.FACTIONS)
         self.points = [Point(p) for p in C.POINTS]
         self.units = {}
         for p in self.points:
-            count = 14 if p.castle else (16 if p.id == "center" else 11)
+            count = 10 if p.castle else (16 if p.id == "luoyang" else 11)
             for i in range(count):
                 self._spawn_guard(p, ["spear", "spear", "bow"][i % 3])
         for g in list(self.generals.values()):
@@ -126,18 +143,28 @@ class World:
 
     def _spawn_guard(self, point, kind):
         ang = random.random() * math.tau
-        r = random.uniform(30, point.radius * 0.6)
+        r = random.uniform(point.radius * (0.55 if point.castle else 0.2), point.radius * (0.8 if point.castle else 0.6))
         u = Unit(self._new_id(), kind, point.owner,
                  point.x + math.cos(ang) * r, point.y + math.sin(ang) * r)
         u.post = point.id
         self.units[u.id] = u
 
-    def _spawn_point(self, faction):
-        castle = self.points[0] if faction == C.BLUE else self.points[-1]
-        return (castle.x + random.uniform(-70, 70), castle.y + random.uniform(-110, 110))
+    def capital(self, faction):
+        return next(p for p in self.points if p.home_of == faction)
+
+    def _spawn_point(self, faction, bot=True):
+        """사람은 성 앞(중앙 쪽)에, AI 장수는 양옆에 서서 서로 겹치지 않게 한다."""
+        castle = self.capital(faction)
+        dx, dy = C.CENTER[0] - castle.x, C.CENTER[1] - castle.y
+        d = math.hypot(dx, dy)
+        dx, dy = dx / d, dy / d
+        if bot:
+            side = random.choice((-1, 1)) * random.uniform(170, 230)
+            return castle.x - dy * side, castle.y + dx * side
+        return castle.x + dx * 210 + random.uniform(-30, 30), castle.y + dy * 210 + random.uniform(-30, 30)
 
     def add_general(self, name, faction, bot=False, profile=None):
-        x, y = self._spawn_point(faction)
+        x, y = self._spawn_point(faction, bot)
         g = General(self._new_id(), name, faction, x, y, bot)
         if profile:
             g.level = max(1, int(profile.get("level", 1)))
@@ -147,7 +174,7 @@ class World:
         self._respawn(g, fresh=True)
         if not bot:
             self.balance_bots()
-            self.announce(f"{C.FACTION_NAMES[faction]}에 {name} 장군이 합류했다!", faction)
+            self.announce(f"{name} 장군이 {C.FACTION_NAMES[faction]}의 깃발 아래 합류했다!", faction)
         return g
 
     def remove_general(self, gid):
@@ -159,7 +186,7 @@ class World:
     def balance_bots(self):
         if not self.bots_enabled:
             return
-        for faction in (C.BLUE, C.RED):
+        for faction in C.FACTIONS:
             mine = [g for g in self.generals.values() if g.faction == faction]
             bots = [g for g in mine if g.bot]
             while len(mine) > C.GENERALS_PER_SIDE and bots:
@@ -185,7 +212,7 @@ class World:
 
     def _respawn(self, g, fresh=False):
         self._disband(g)
-        g.x, g.y = self._spawn_point(g.faction)
+        g.x, g.y = self._spawn_point(g.faction, g.bot)
         g.apply_level()
         g.hp = g.max_hp
         g.alive = True
@@ -340,7 +367,7 @@ class World:
             if killer:
                 killer.kills += 1
                 self._reward(killer, 90, 80)
-                self.announce(f"{killer.name}이(가) 적장 {victim.name}을(를) 베었다!", killer.faction)
+                self.announce(f"{josa(killer.name, '이', '가')} 적장 {josa(victim.name, '을', '를')} 베었다!", killer.faction)
             else:
                 self.announce(f"{victim.name} 장군이 쓰러졌다!", victim.faction)
         else:
@@ -514,7 +541,7 @@ class World:
         return sum(1 for p in self.points if not p.castle and p.owner == faction) >= 2
 
     def _bot_goal(self, g):
-        home = self.points[0] if g.faction == C.BLUE else self.points[-1]
+        home = self.capital(g.faction)
         if g.hp < g.max_hp * 0.3:
             return home
         owned = [p for p in self.points if p.owner == g.faction]
@@ -530,9 +557,9 @@ class World:
                    if p.owner != g.faction and self.can_capture(g.faction, p)]
         if not targets:
             return home
-        castle = next((p for p in targets if p.castle), None)
-        if castle:
-            return castle
+        castles = [p for p in targets if p.castle]
+        if castles:                 # 삼국이 견제하듯 가장 앞선 나라의 도성을 노린다
+            return max(castles, key=lambda p: (self.score[p.home_of], -dist(g.x, g.y, p.x, p.y)))
         return next((p for p in targets if p.id == g.lane),
                     min(targets, key=lambda p: dist(g.x, g.y, p.x, p.y)))
 
@@ -544,7 +571,7 @@ class World:
         if g.goal is None or random.random() < 0.15:
             g.goal = self._bot_goal(g)
         if random.random() < 0.004:
-            g.lane = random.choice(["north", "center", "south"])
+            g.lane = random.choice(C.MIDDLE_IDS)
         goal = g.goal
         foe = self.nearest_enemy(g.x, g.y, g.faction, 380)
         g.attacking = False
@@ -579,16 +606,15 @@ class World:
             g.goal = None
             return
         tx, ty = goal.x, goal.y
-        # 목적지가 강 건너라면 다리를 경유한다
-        ahead = [rx for rx in C.RIVERS_X
-                 if (g.x - rx) * (1 if goal.x > rx else -1) < C.RIVER_HALF_W + 20]
-        if ahead:                                           # 아직 다 건너지 않은 강
-            rx = min(ahead, key=lambda r: abs(g.x - r))
-            side = 1 if goal.x > rx else -1
-            bridge = min(C.BRIDGES_Y, key=lambda by: abs(by - g.y) + abs(by - goal.y))
-            lined_up = abs(g.y - bridge) < C.BRIDGE_HALF_H * 0.6
-            tx = rx + side * (C.RIVER_HALF_W + 60) if lined_up else rx - side * (C.RIVER_HALF_W + 45)
-            ty = bridge
+        # 목적지로 가는 길을 강이 막으면 다리를 경유한다
+        for river in C.RIVERS:
+            if segments_cross((g.x, g.y), (goal.x, goal.y), river["a"], river["b"]):
+                (mx, my), (nx, ny), (ax, ay) = river["mid"], river["n"], river["t"]
+                side = 1 if (g.x - mx) * nx + (g.y - my) * ny > 0 else -1
+                lined_up = abs((g.x - mx) * ax + (g.y - my) * ay) < C.BRIDGE_HALF_W * 0.6
+                step = -side * 110 if lined_up else side * 90
+                tx, ty = mx + nx * step, my + ny * step
+                break
         d = dist(g.x, g.y, tx, ty) or 1.0
         g.move = ((tx - g.x) / d * 0.62, (ty - g.y) / d * 0.62)
 
@@ -600,16 +626,18 @@ class World:
                 weight[u.faction] = weight.get(u.faction, 0) + (5 if u.kind == "general" else 1)
             defenders = weight.get(p.owner, 0)
             attackers = [(w, f) for f, w in weight.items()
-                         if f != p.owner and f != C.BANDIT and self.can_capture(f, p)]
-            best = max(attackers, default=None)
-            if best and best[0] > defenders:
+                         if f != p.owner and f != C.YELLOW and self.can_capture(f, p)]
+            attackers.sort(reverse=True)
+            best = attackers[0] if attackers else None
+            rival = attackers[1][0] if len(attackers) > 1 else 0
+            if best and best[0] > max(defenders, rival):
                 w, faction = best
                 if p.capturer != faction:
                     if p.capturer is None or p.progress <= 0:
                         p.capturer, p.progress = faction, 0.0
-                        if p.owner != C.BANDIT:
-                            self.announce(f"{p.name}이(가) 공격받고 있다!", p.owner)
-                rate = min(12, w - defenders) * 0.011 * (0.3 if p.castle else 1.0)
+                        if p.owner != C.YELLOW:
+                            self.announce(f"{josa(p.name, '이', '가')} 공격받고 있다!", p.owner)
+                rate = min(12, w - max(defenders, rival)) * 0.011 * (0.3 if p.castle else 1.0)
                 if p.capturer == faction:
                     p.progress += rate * dt
                 else:
@@ -631,7 +659,7 @@ class World:
                         self.events.append(["arrow", p.x, p.y - 90, foe.x, foe.y])
                         self.damage(foe, 20, None)
             # 점령한 거점은 수비병이 다시 모인다
-            if p.owner != C.BANDIT and p.capturer is None:
+            if p.owner != C.YELLOW and p.capturer is None:
                 p.spawn_cool -= dt
                 if p.spawn_cool <= 0:
                     p.spawn_cool = 7.0
@@ -650,8 +678,8 @@ class World:
             g.goal = None
             if g.alive and g.faction == faction and dist(g.x, g.y, p.x, p.y) < p.radius + 150:
                 self._reward(g, 80, 100)
-        self.announce(f"{C.FACTION_NAMES[faction]}이 {p.name}을(를) 점령했다!", faction)
-        self.events.append(["capture", p.x, p.y, faction])
+        self.announce(f"{josa(C.FACTION_NAMES[faction], '이', '가')} {josa(p.name, '을', '를')} 점령했다!", faction)
+        self.events.append(["capture", p.x, p.y, faction, p.name])
         if p.castle:
             self._win(faction, "적의 본성 함락")
 
@@ -699,18 +727,18 @@ class World:
             u.y = min(C.MAP_H - 20, max(20, u.y))
 
         self._update_points(dt)
-        for faction in (C.BLUE, C.RED):
+        for faction in C.FACTIONS:
             held = sum(1 for p in self.points if not p.castle and p.owner == faction)
             self.score[faction] += held * dt
             for g in self.generals.values():
                 if g.faction == faction:
                     g.gold += (2.0 + held * 1.5) * dt
-        leader = C.BLUE if self.score[C.BLUE] >= self.score[C.RED] else C.RED
-        if self.score[leader] >= C.WAR_SCORE_TO_WIN:
-            self._win(leader, "천하의 대세 장악")
-        elif self.clock >= C.MATCH_SECONDS and self.score[C.BLUE] != self.score[C.RED]:
-            self._win(leader, "해가 저물어 점수로 판정")     # 동점이면 승부가 날 때까지
-
+        top = max(self.score)
+        leaders = [f for f in C.FACTIONS if self.score[f] == top]
+        if top >= C.WAR_SCORE_TO_WIN:
+            self._win(leaders[0], "천하의 대세 장악")
+        elif self.clock >= C.MATCH_SECONDS and len(leaders) == 1:
+            self._win(leaders[0], "해가 저물어 점수로 판정")     # 동점이면 승부가 날 때까지
     # ---------------------------------------------------------------- 스냅샷
     def pop_events(self):
         events, self.events = self.events, []
@@ -748,7 +776,7 @@ class World:
             "t": "state", "time": round(self.time, 2), "round": self.round,
             "u": units, "g": generals, "ev": local,
             "p": [{"id": p.id, "owner": p.owner, "cap": p.capturer,
-                   "prog": round(p.progress, 3), "open": [self.can_capture(f, p) for f in (0, 1)]}
+                   "prog": round(p.progress, 3), "open": [self.can_capture(f, p) for f in C.FACTIONS]}
                   for p in self.points],
             "score": [int(s) for s in self.score],
             "left": int(max(0, C.MATCH_SECONDS - self.clock)),

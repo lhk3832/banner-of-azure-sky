@@ -64,7 +64,7 @@ class GameServer:
             if hello.get("t") != "join":
                 return
             name = clean_text(hello.get("name", ""), 10) or "무명장수"
-            faction = C.RED if hello.get("faction") == C.RED else C.BLUE
+            faction = hello.get("faction") if hello.get("faction") in C.FACTIONS else C.SHU
             if len(self.clients) >= C.MAX_PLAYERS:
                 writer.write(encode({"t": "error", "text": "서버가 가득 찼습니다."}))
                 return

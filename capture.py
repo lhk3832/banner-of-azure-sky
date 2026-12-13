@@ -13,6 +13,7 @@ import pygame  # noqa: E402
 from warlord import config as C  # noqa: E402
 from warlord.client import Client  # noqa: E402
 from warlord.render import H, W, GameView, Renderer  # noqa: E402
+from warlord.tutorial import Tutorial  # noqa: E402
 from warlord.world import World  # noqa: E402
 
 pygame.init()
@@ -25,16 +26,15 @@ def save(name):
     print("저장:", name)
 
 
-title = Client(screen, "127.0.0.1", C.PORT, "이순풍")
+title = Client(screen, "127.0.0.1", C.PORT, "이순풍", os.path.join("saves", "capture_tutorial.json"))
 title.draw_title()
 save("01_title")
 renderer = Renderer(screen)
 
-
 def play(seed, shots):
     """shots: (파일 이름, 조건(world, me, t), 도움말 표시) 목록. 조건이 처음 참일 때 저장."""
     world = World(seed=seed)
-    me = world.add_general("이순풍", C.BLUE)
+    me = world.add_general("이순풍", C.SHU)
     me.bot = True
     view = GameView()
     pending = list(shots)
@@ -59,30 +59,42 @@ def enemies_near(world, me, radius):
     return sum(1 for u in world.near(me.x, me.y, radius) if u.faction != me.faction)
 
 
-scenes = sys.argv[1:] or ["all"]
+def tutorial_shot(name, index, seconds):
+    """튜토리얼의 index 번째 단계 화면."""
+    world = World(seed=3)
+    me = world.add_general("이순풍", C.SHU)
+    view = GameView()
+    tutorial = Tutorial(C.SHU)
+    tutorial.index = index
+    for _ in range(int(seconds * C.TICK_RATE)):
+        world.step()
+        state = json.loads(json.dumps(world.snapshot(me.id, world.pop_events())))
+        view.apply(state)
+        view.update(1 / C.TICK_RATE)
+    tutorial.update(state, (me.x, me.y), False, 0.05)
+    renderer.draw(view, None, False, tutorial)
+    save(name)
+
+
+tutorial_shot("02_tutorial_start", 0, 1.0)
+tutorial_shot("03_tutorial_march", 6, 2.0)
+
 play(3, [
-    ("02_muster", lambda w, m, t, s: t > 1.6, True),
-    ("03_march", lambda w, m, t, s: t > 6.0, False),
     ("04_battle", lambda w, m, t, s: m.alive and enemies_near(w, m, 330) >= 9
                                      and sum(e[0] in ("arrow", "die") for e in s["ev"]) >= 3, False),
     ("05_capture", lambda w, m, t, s: any(e[0] == "capture" and e[3] == m.faction for e in s["ev"]), False),
-    ("06_skill", lambda w, m, t, s: m.alive and m.skill_cd["q"] > C.SKILLS["q"]["cd"] - 0.2
-                                    and t > 30, False),
+    ("06_skill", lambda w, m, t, s: m.alive and m.skill_cd["q"] > C.SKILLS["q"]["cd"] - 0.2 and t > 30, False),
+    ("07_march", lambda w, m, t, s: t > 8, True),
 ])
 
-
-# 청룡군이 이기는 전투를 찾아 본성 공방과 승리 장면을 남긴다
-for seed in range(8):
+# 촉이 이기는 전투를 찾아 승리 장면을 남긴다
+for seed in range(10):
     probe = World(seed=seed)
-    hero = probe.add_general("이순풍", C.BLUE)
+    hero = probe.add_general("이순풍", C.SHU)
     hero.bot = True
     while probe.winner is None and probe.clock < C.MATCH_SECONDS:
         probe.step()
         probe.snapshot(hero.id, probe.pop_events())
-    if probe.winner == C.BLUE:
-        play(seed, [
-            ("07_siege", lambda w, m, t, s: m.alive and any(p.castle and p.capturer is not None and p.progress > 0.2
-                                                            and abs(p.x - m.x) < 450 for p in w.points), False),
-            ("08_victory", lambda w, m, t, s: w.winner == C.BLUE, False),
-        ])
+    if probe.winner == C.SHU:
+        play(seed, [("08_victory", lambda w, m, t, s: w.winner == C.SHU, False)])
         break

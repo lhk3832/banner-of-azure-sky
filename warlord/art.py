@@ -1,403 +1,578 @@
-"""이미지 파일 없이 코드로 그리는 병사, 지형, 성채."""
+"""이미지 파일 없이 코드로 그리는 만화풍 장수·병사·지도. (배경: 후한 말 삼국 시대)"""
 
 import math
-import os
 import random
 
 import pygame
+import skia
 
 from . import config as C
+from . import toon
+from .toon import INK, box, circle, fill, gradient, limb, oval, path, poly, shade, stroke
 
-_fonts = {}
+# -------------------------------------------------------------------- 인물
+SPRITE_W = SPRITE_H = 112
+FOOT = (52, 98)                     # 스프라이트 안에서 발이 놓이는 위치
 
-
-def font(size, bold=False):
-    key = (size, bold)
-    if key not in _fonts:
-        name = "malgunbd.ttf" if bold else "malgun.ttf"
-        path = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", name)
-        if os.path.exists(path):
-            _fonts[key] = pygame.font.Font(path, size)
-        else:
-            _fonts[key] = pygame.font.SysFont(
-                "malgungothic,applegothic,nanumgothic,notosanscjkkr", size, bold=bold)
-    return _fonts[key]
+SKIN = (255, 214, 172)
+STEEL = (214, 222, 232)
+WOOD = (150, 98, 52)
+GOLD = (255, 200, 66)
 
 
-def text(surface, value, pos, size=16, color=(240, 232, 210), bold=False,
-         anchor="topleft", outline=(20, 14, 10)):
-    f = font(size, bold)
-    img = f.render(value, True, color)
-    rect = img.get_rect(**{anchor: pos})
-    if outline:
-        edge = f.render(value, True, outline)
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 2)):
-            surface.blit(edge, rect.move(dx, dy))
-    surface.blit(img, rect)
-    return rect
+def _look(skin=SKIN, beard=None, beard_c=(40, 28, 26), hat="plume", weapon="guandao",
+          horse=(150, 92, 52), robe=None, patch=False):
+    return dict(skin=skin, beard=beard, beard_c=beard_c, hat=hat, weapon=weapon,
+                horse=horse, robe=robe, patch=patch)
 
 
-def shade(color, k):
-    return tuple(max(0, min(255, int(c * k))) for c in color[:3])
+# 이름난 장수는 알아볼 수 있는 모습을 갖는다
+LOOKS = {
+    "관우": _look(skin=(224, 112, 82), beard="long", hat="scarf", horse=(196, 62, 44), robe=(46, 140, 74)),
+    "장비": _look(skin=(206, 150, 112), beard="bushy", hat="band", weapon="serpent", horse=(66, 54, 58)),
+    "조운": _look(hat="silver", weapon="spear", horse=(246, 244, 236), robe=(226, 232, 242)),
+    "마초": _look(hat="lion", weapon="spear", horse=(232, 222, 196)),
+    "황충": _look(beard="long", beard_c=(236, 234, 226), hat="plume", horse=(190, 140, 80)),
+    "하후돈": _look(beard="short", hat="plume", patch=True, horse=(84, 62, 58)),
+    "장료": _look(beard="short", hat="crest", weapon="halberd", horse=(120, 74, 50)),
+    "허저": _look(skin=(236, 178, 134), beard="bushy", hat="band", weapon="mace", horse=(78, 60, 52)),
+    "서황": _look(beard="short", hat="silver", weapon="axe", horse=(160, 110, 70)),
+    "하후연": _look(beard="short", hat="crest", weapon="spear", horse=(202, 160, 104)),
+    "주유": _look(hat="crown", weapon="sword", horse=(244, 236, 220), robe=(232, 90, 70)),
+    "감녕": _look(skin=(230, 172, 126), beard="short", hat="feather", weapon="mace", horse=(110, 66, 46)),
+    "태사자": _look(beard="short", hat="plume", weapon="halberd", horse=(176, 116, 66)),
+    "여몽": _look(hat="silver", weapon="sword", horse=(130, 90, 66)),
+    "황개": _look(beard="long", beard_c=(200, 196, 190), hat="band", weapon="mace", horse=(96, 72, 60)),
+}
+HERO = _look(hat="plume", weapon="guandao", horse=(250, 236, 200))   # 플레이어 장군
 
-
-# -------------------------------------------------------------------- 병사
 _sprites = {}
-S = 3                      # 크게 그린 뒤 줄여서 외곽선을 부드럽게 한다
-SPRITE_W, SPRITE_H = 76, 76
-FOOT = (38, 62)            # 스프라이트 안에서 발이 놓이는 위치
 
 
-def sprite(kind, faction, face, frame, attacking):
-    key = (kind, faction, face, frame, attacking)
+def sprite(kind, faction, face, frame, attacking, name=None):
+    look = name if name in LOOKS else None
+    key = (kind, faction, face, frame, attacking, look)
     if key not in _sprites:
-        big = pygame.Surface((SPRITE_W * S, SPRITE_H * S), pygame.SRCALPHA)
-        _draw_unit(big, kind, faction, frame, attacking)
-        img = pygame.transform.smoothscale(big, (SPRITE_W, SPRITE_H))
+        img = toon.render(SPRITE_W, SPRITE_H,
+                          lambda c: _draw_unit(c, kind, faction, frame, attacking,
+                                               LOOKS.get(look, HERO)))
         if face < 0:
             img = pygame.transform.flip(img, True, False)
         _sprites[key] = img
     return _sprites[key]
 
 
-def _draw_unit(s, kind, faction, frame, attacking):
+def draw_weapon(c, name, hand, attacking):
+    hx, hy = hand
+    tip = (hx + 30, hy - 4) if attacking else (hx + 9, hy - 42)
+    butt = (hx - 16, hy + 3) if attacking else (hx - 5, hy + 16)
+    dx, dy = tip[0] - hx, tip[1] - hy
+    length = math.hypot(dx, dy) or 1
+    ux, uy = dx / length, dy / length
+
+    def at(along, side):
+        return (tip[0] + ux * along - uy * side, tip[1] + uy * along + ux * side)
+
+    if name == "sword":
+        limb(c, butt, (hx, hy), (120, 60, 40), 4)
+        poly(c, [(hx - uy * 4, hy + ux * 4), at(-12, 4), at(-2, 0), at(-12, -4),
+                 (hx + uy * 4, hy - ux * 4)], STEEL, 2)
+        limb(c, (hx - uy * 7, hy + ux * 7), (hx + uy * 7, hy - ux * 7), GOLD, 3)
+        return
+    limb(c, butt, tip, WOOD, 3.4)
+    if name == "guandao":
+        poly(c, [at(-4, -2), at(16, -8), at(13, 4), at(2, 9), at(-6, 4)], STEEL, 2.4)
+        circle(c, *at(-6, 0), 3.6, (232, 56, 46), 1.8)
+    elif name == "serpent":
+        limb(c, tip, at(6, 4), STEEL, 4)
+        limb(c, at(6, 4), at(11, -4), STEEL, 4)
+        limb(c, at(11, -4), at(18, 0), STEEL, 3)
+    elif name == "halberd":
+        poly(c, [at(0, -3), at(16, 0), at(0, 3)], STEEL, 2.2)
+        poly(c, [at(-2, 3), at(6, 14), at(-8, 14), at(-4, 4)], STEEL, 2.2)
+    elif name == "mace":
+        circle(c, tip[0], tip[1], 8, (120, 126, 140), 2.6)
+        for a in range(6):
+            p = (tip[0] + math.cos(a * 1.05) * 10, tip[1] + math.sin(a * 1.05) * 10)
+            circle(c, p[0], p[1], 2, STEEL, 1.4)
+    elif name == "axe":
+        poly(c, [at(-6, 0), at(2, 14), at(10, 9), at(6, 0)], STEEL, 2.4)
+    else:
+        circle(c, *at(-3, 0), 4, (232, 56, 46), 1.8)
+        poly(c, [at(-1, -4), at(14, 0), at(-1, 4)], STEEL, 2.2)
+
+
+def draw_head(c, cx, cy, r, look, faction):
+    """큼직한 머리에 또렷한 눈. 모자와 수염으로 사람을 구별한다."""
     cloth = C.FACTION_COLORS[faction]
-    dark = shade(cloth, 0.6)
-    light = shade(cloth, 1.35)
-    skin, steel, wood = (232, 190, 150), (196, 200, 208), (122, 84, 48)
-    ink = (28, 20, 16)
+    skin = look["skin"]
+    k = r / 13.0
 
     def P(x, y):
-        return (int(x * S), int(y * S))
+        return (cx + x * k, cy + y * k)
 
-    def line(color, a, b, w):
-        pygame.draw.line(s, color, P(*a), P(*b), int(w * S))
+    circle(c, cx, cy, r, skin, 2.6)
+    oval(c, *P(1, 2), 5 * k, 3.4 * k, (240, 120, 100), 0, 110)          # 볼
+    if look["patch"]:
+        limb(c, P(-12, -5), P(11, 1), INK, 1.4, 0)
+        circle(c, *P(7, -0.5), 3.6 * k, INK, 0)
+        eyes = [0]
+    else:
+        eyes = [0, 7.5]
+    for ex in eyes:
+        oval(c, *P(ex - 1.6, -3.6), 5 * k, 6.6 * k, (255, 255, 255), 1.2)
+        circle(c, *P(ex + 1.4, -0.2), 2.0 * k, INK, 0)
+        circle(c, *P(ex + 2.0, -1.0), 0.7 * k, (255, 255, 255), 0)
+        limb(c, P(ex - 2, -6.2), P(ex + 3.6, -5), look["beard_c"], 2 * k, 0)   # 눈썹
+    beard = look["beard"]
+    bc = look["beard_c"]
+    if beard == "long":
+        poly(c, [P(-3, 6), P(10, 6), P(9, 14), P(5, 26), P(1, 17), P(-2, 13)], bc, 1.8)
+    elif beard == "bushy":
+        for x, y, rr in ((-6, 6, 4), (-1, 9, 5), (5, 9, 5), (10, 5, 4)):
+            circle(c, *P(x, y), rr * k, bc, 1.2)
+    elif beard == "short":
+        poly(c, [P(0, 7), P(9, 7), P(5, 14)], bc, 1.6)
+    else:
+        c.drawLine(*P(3, 7.5), *P(8, 7), stroke(INK, 1.6))
 
-    def poly(color, pts, w=0):
-        pygame.draw.polygon(s, color, [P(*p) for p in pts], int(w * S))
+    hat = look["hat"]
+    helm = {"silver": STEEL, "lion": GOLD, "crest": (120, 128, 150)}.get(hat, shade(cloth, 0.92))
+    if hat in ("plume", "silver", "lion", "crest", "soldier"):
+        if hat in ("plume", "silver"):
+            poly(c, [P(-2, -15), P(-12, -27), P(-22, -24), P(-14, -20), P(-17, -12), P(-6, -13)],
+                 (232, 56, 46), 2)
+        if hat == "crest":
+            poly(c, [P(-9, -12), P(-4, -25), P(8, -24), P(11, -12)], cloth, 2.2)
+        if hat == "lion":
+            for a in range(7):
+                ang = math.pi + a * math.pi / 6
+                circle(c, cx + math.cos(ang) * r, cy - 2 * k + math.sin(ang) * r, 4 * k, (214, 128, 44), 1.6)
+        poly(c, [P(-14, -3), P(-12, -11), P(-5, -16), P(5, -16), P(12, -11), P(14, -5),
+                 P(3, -8), P(-8, -5), P(-10, 4), P(-14, 3)], helm, 2.4)
+        limb(c, P(-11, -10), P(11, -10), GOLD, 2.4 * k, 1.2)
+        circle(c, *P(1, -17), 2.8 * k, GOLD, 1.6)
+    elif hat == "scarf":                                   # 녹색 두건
+        poly(c, [P(-14, -2), P(-11, -13), P(-2, -19), P(9, -15), P(13, -6), P(-6, -7), P(-13, 7),
+                 P(-20, 10)], (46, 140, 74), 2.4)
+        circle(c, *P(2, -11), 2.4 * k, GOLD, 1.4)
+    elif hat == "band":
+        circle(c, *P(-4, -14), 6 * k, look["beard_c"], 1.8)
+        poly(c, [P(-13, -5), P(-9, -13), P(2, -15), P(11, -10), P(13, -5), P(0, -8)], look["beard_c"], 1.8)
+        limb(c, P(-13, -7), P(13, -7), cloth, 3.6 * k, 1.2)
+        poly(c, [P(-13, -8), P(-22, -4), P(-20, 1), P(-12, -5)], cloth, 1.8)
+    elif hat == "crown":
+        poly(c, [P(-13, -3), P(-10, -13), P(2, -16), P(12, -9), P(12, -5), P(-5, -7), P(-11, 6)],
+             (50, 36, 32), 2)
+        poly(c, [P(-6, -14), P(-4, -22), P(1, -17), P(4, -23), P(7, -14)], GOLD, 1.8)
+    elif hat == "feather":
+        poly(c, [P(-13, -3), P(-10, -13), P(2, -16), P(12, -9), P(12, -5), P(-5, -7)], (50, 36, 32), 2)
+        for dx, col in ((-6, (240, 240, 235)), (1, (232, 56, 46))):
+            poly(c, [P(dx, -13), P(dx - 7, -28), P(dx + 2, -25), P(dx + 5, -14)], col, 1.8)
+    elif hat == "yellow":                                  # 황건
+        poly(c, [P(-14, -3), P(-11, -13), P(0, -18), P(11, -13), P(14, -5), P(-13, -5)], (244, 196, 46), 2.4)
+        circle(c, *P(-14, -8), 4 * k, (244, 196, 46), 1.8)
+        poly(c, [P(-14, -6), P(-22, 3), P(-17, 6), P(-11, -4)], (222, 170, 36), 1.8)
+    elif hat == "scholar":                                 # 윤건
+        poly(c, [P(-13, -6), P(-10, -20), P(4, -22), P(12, -8), P(0, -10)], (236, 238, 232), 2.4)
+        limb(c, P(-12, -8), P(12, -8), (70, 90, 110), 3 * k, 1.2)
 
-    def circle(color, c, r, w=0):
-        pygame.draw.circle(s, color, P(*c), int(r * S), int(w * S))
 
-    def ellipse(color, x, y, w, h):
-        pygame.draw.ellipse(s, color, (x * S, y * S, w * S, h * S))
-
+def _draw_unit(c, kind, faction, frame, attacking, general):
+    cloth = C.FACTION_COLORS[faction]
     fx, fy = FOOT
     mounted = kind in ("cav", "general")
-    lunge = 4 if attacking else 0
-    bob = 1 if frame else 0
+    bob = 2 if frame else 0
+    lunge = 6 if attacking else 0
+
+    if kind == "general":
+        look = general
+    elif faction == C.YELLOW:
+        look = _look(hat="yellow", beard="short" if kind == "cav" else None)
+    else:
+        look = _look(hat="soldier")
 
     if mounted:
-        ellipse((0, 0, 0, 70), fx - 20, fy - 5, 40, 11)
-        horse = (92, 56, 34) if kind == "cav" else (222, 214, 196) if faction == C.BLUE else (132, 40, 26)
-        mane = shade(horse, 0.5)
-        swing = 4 if frame else -2
-        for hx, sgn in ((fx - 12, 1), (fx - 7, -1), (fx + 8, 1), (fx + 13, -1)):
-            line(shade(horse, 0.7), (hx, fy - 13), (hx + swing * sgn * 0.7, fy - 1), 3.2)
-            line(ink, (hx + swing * sgn * 0.7, fy - 2), (hx + swing * sgn * 0.7, fy), 3.6)
-        ellipse(ink, fx - 17, fy - 26, 33, 18)
-        ellipse(horse, fx - 16, fy - 25, 31, 16)
-        poly(horse, [(fx + 7, fy - 21), (fx + 16, fy - 37), (fx + 24, fy - 33), (fx + 16, fy - 14)])
-        poly(horse, [(fx + 16, fy - 38), (fx + 29, fy - 30), (fx + 26, fy - 26), (fx + 15, fy - 30)])
-        poly(mane, [(fx + 17, fy - 39), (fx + 19, fy - 45), (fx + 22, fy - 37)])
-        line(mane, (fx + 15, fy - 36), (fx + 8, fy - 22), 3.5)
-        line(mane, (fx - 15, fy - 20), (fx - 24, fy - 9 - bob), 4)
-        circle(ink, (fx + 21, fy - 34), 1.3)
-        # 안장깔개
-        poly(dark, [(fx - 9, fy - 24), (fx + 7, fy - 24), (fx + 6, fy - 12), (fx - 10, fy - 12)])
-        line((224, 182, 72), (fx - 9, fy - 13), (fx + 6, fy - 13), 1.5)
-        base = fy - 22 - bob
+        horse = look["horse"] if kind == "general" else (158, 100, 58)
+        mane = shade(horse, 0.55)
+        oval(c, fx - 26, fy - 7, 54, 14, (0, 0, 0), 0, 70)
+        swing = 6 if frame else -3
+        for hx, sgn in ((fx - 14, 1), (fx - 6, -1), (fx + 9, 1), (fx + 16, -1)):
+            foot = (hx + swing * sgn * 0.7, fy - 3)
+            limb(c, (hx, fy - 16), foot, shade(horse, 0.8), 6)
+            oval(c, foot[0] - 4, foot[1] - 2, 9, 6, (70, 50, 44), 1.8)
+        # 꼬리, 몸통, 목, 머리
+        poly(c, [(fx - 18, fy - 28), (fx - 34, fy - 24 - bob), (fx - 32, fy - 8 - bob),
+                 (fx - 26, fy - 18), (fx - 18, fy - 18)], mane)
+        oval(c, fx - 23, fy - 34 - bob, 44, 26, horse, 2.8)
+        oval(c, fx - 16, fy - 31 - bob, 22, 10, shade(horse, 1.18), 0, 150)
+        poly(c, [(fx + 8, fy - 28 - bob), (fx + 17, fy - 48 - bob), (fx + 31, fy - 44 - bob),
+                 (fx + 20, fy - 19 - bob)], horse)
+        poly(c, [(fx + 18, fy - 51 - bob), (fx + 33, fy - 46 - bob), (fx + 41, fy - 35 - bob),
+                 (fx + 33, fy - 31 - bob), (fx + 19, fy - 40 - bob)], horse)
+        poly(c, [(fx + 19, fy - 50 - bob), (fx + 21, fy - 60 - bob), (fx + 27, fy - 49 - bob)], horse, 2)
+        poly(c, [(fx + 19, fy - 52 - bob), (fx + 9, fy - 44 - bob), (fx + 15, fy - 40 - bob),
+                 (fx + 6, fy - 32 - bob), (fx + 15, fy - 34 - bob), (fx + 22, fy - 47 - bob)], mane, 2)
+        circle(c, fx + 27, fy - 43 - bob, 2.6, INK, 0)
+        circle(c, fx + 28, fy - 44 - bob, 0.9, (255, 255, 255), 0)
+        circle(c, fx + 37, fy - 36 - bob, 1.3, INK, 0)
+        # 안장
+        saddle = GOLD if kind == "general" else shade(cloth, 0.7)
+        box(c, fx - 14, fy - 34 - bob, 23, 18, saddle, 6, 2.2)
+        box(c, fx - 11, fy - 31 - bob, 17, 12, shade(cloth, 0.8), 4, 0)
+        base = fy - 30 - bob
     else:
-        ellipse((0, 0, 0, 70), fx - 11, fy - 4, 22, 8)
-        step = 4 if frame else -1
-        line(ink, (fx - 3, fy - 12), (fx - 3 - step, fy - 1), 4)
-        line(ink, (fx + 3, fy - 12), (fx + 3 + step, fy - 1), 4)
-        base = fy - 9 - bob
+        oval(c, fx - 16, fy - 6, 32, 11, (0, 0, 0), 0, 70)
+        step = 5 if frame else 0
+        for sx, d in ((fx - 6, -step), (fx + 6, step)):
+            limb(c, (sx, fy - 13), (sx + d, fy - 4), (90, 66, 56), 6)
+            oval(c, sx + d - 4, fy - 6, 11, 7, (64, 44, 38), 1.8)
+        base = fy - 10 - bob
 
-    if kind == "general":
-        sway = 3 if frame else 0
-        poly(shade(cloth, 0.85), [(fx - 3, base - 20), (fx - 22 - sway, base - 5),
-                                  (fx - 17, base + 2), (fx + 1, base - 3)])
+    bx = fx - 2 + lunge * 0.6
+    robe = look["robe"] if kind == "general" and look["robe"] else cloth
+    if kind == "general":                                    # 망토
+        sway = 4 if frame else 0
+        poly(c, [(bx - 4, base - 24), (bx - 28 - sway, base - 10), (bx - 26 - sway, base + 4),
+                 (bx - 14, base - 2), (bx - 2, base - 6)], shade(cloth, 0.86))
+    # 몸통: 전포 + 갑옷 + 허리띠
+    poly(c, [(bx - 12, base), (bx - 9, base - 22), (bx + 9, base - 22), (bx + 12, base)], robe)
+    armor = GOLD if kind == "general" else (168, 150, 128)
+    box(c, bx - 7.5, base - 20, 15, 13, armor, 4, 2)
+    for dy in (16, 12):
+        c.drawLine(bx - 6, base - dy, bx + 6, base - dy, stroke(shade(armor, 0.62), 1.4))
+    box(c, bx - 11, base - 8, 22, 5, (112, 60, 38), 2, 1.6)
+    circle(c, bx + 2, base - 5.5, 2.4, GOLD, 1.2)
 
-    # 몸통과 갑옷
-    bx = fx - 1 + (lunge * 0.5)
-    poly(ink, [(bx - 8, base), (bx - 7, base - 17), (bx + 7, base - 17), (bx + 8, base)])
-    poly(cloth, [(bx - 7, base - 1), (bx - 6, base - 16), (bx + 6, base - 16), (bx + 7, base - 1)])
-    armor = (206, 164, 66) if kind == "general" else (110, 106, 104)
-    poly(armor, [(bx - 5, base - 15), (bx + 5, base - 15), (bx + 4, base - 6), (bx - 4, base - 6)])
-    for dy in (12, 9):
-        line(shade(armor, 0.65), (bx - 5, base - dy), (bx + 5, base - dy), 0.8)
-    line(dark, (bx - 7, base - 5), (bx + 7, base - 5), 2)
+    head_r = 15 if kind == "general" else 13
+    draw_head(c, bx + 1, base - 22 - head_r + 2, head_r, look, faction)
 
-    # 머리와 투구
-    head = (bx + 1, base - 22)
-    circle(ink, head, 6.6)
-    circle(skin, head, 5.6)
-    circle(ink, (head[0] + 3, head[1]), 0.9)
-    helm = armor if kind == "general" else shade(cloth, 0.8)
-    poly(helm, [(head[0] - 7, head[1] - 1), (head[0] - 4, head[1] - 8), (head[0] + 1, head[1] - 10),
-                (head[0] + 6, head[1] - 6), (head[0] + 7, head[1] - 2)])
-    if kind == "general":
-        line((230, 60, 40), (head[0], head[1] - 10), (head[0] - 9, head[1] - 17 + bob), 3)
-        line((250, 200, 80), (head[0], head[1] - 9), (head[0] + 1, head[1] - 15), 1.6)
-        line(ink, (head[0] + 1, head[1] + 4), (head[0] + 3, head[1] + 9), 2)
-    else:
-        circle(light, (head[0], head[1] - 10), 1.8)
-
-    hand = (bx + 6 + lunge, base - 10)
+    hand = (bx + 12 + lunge, base - 12)
     if kind == "spear":
-        if attacking:
-            line(wood, (hand[0] - 14, hand[1]), (hand[0] + 17, hand[1]), 2.2)
-            poly(steel, [(hand[0] + 16, hand[1] - 3), (hand[0] + 25, hand[1]), (hand[0] + 16, hand[1] + 3)])
-        else:
-            line(wood, (hand[0] - 2, hand[1] + 9), (hand[0] + 4, hand[1] - 27), 2.2)
-            poly(steel, [(hand[0] + 1.5, hand[1] - 26), (hand[0] + 5, hand[1] - 36),
-                         (hand[0] + 7, hand[1] - 25)])
-            circle((220, 50, 40), (hand[0] + 3.5, hand[1] - 24), 2.2)
-        circle(ink, (bx + 5, base - 8), 7)          # 방패
-        circle(dark, (bx + 5, base - 8), 6)
-        circle((224, 182, 72), (bx + 5, base - 8), 2)
+        draw_weapon(c, "spear", hand, attacking)
+        circle(c, bx + 6, base - 8, 10.5, shade(cloth, 0.82), 2.4)         # 방패
+        circle(c, bx + 6, base - 8, 6, shade(cloth, 1.25), 1.4)
+        circle(c, bx + 6, base - 8, 2.8, GOLD, 1.2)
     elif kind == "bow":
-        rect = pygame.Rect((hand[0] - 7) * S, (hand[1] - 15) * S, 14 * S, 26 * S)
-        pygame.draw.arc(s, wood, rect, -math.pi / 2, math.pi / 2, int(2.4 * S))
-        pull = -5 if attacking else 0
-        line((230, 225, 210), (hand[0], hand[1] - 15), (hand[0] + pull, hand[1] - 2), 0.8)
-        line((230, 225, 210), (hand[0] + pull, hand[1] - 2), (hand[0], hand[1] + 11), 0.8)
-        line(wood, (bx - 7, base - 8), (bx - 11, base - 22), 4)     # 화살통
-        line((230, 225, 210), (bx - 11, base - 22), (bx - 13, base - 27), 2)
+        limb(c, (bx - 10, base - 10), (bx - 18, base - 28), (112, 60, 38), 7)     # 화살통
+        for i in (-3, 2):
+            limb(c, (bx - 18 + i, base - 28), (bx - 21 + i, base - 36), (245, 240, 225), 1.6, 1)
+        bow = skia.Path()
+        bow.moveTo(hand[0] - 2, hand[1] - 20)
+        bow.quadTo(hand[0] + 18, hand[1] - 2, hand[0] - 2, hand[1] + 14)
+        c.drawPath(bow, stroke(INK, 6.4))
+        c.drawPath(bow, stroke((182, 114, 56), 3.2))
+        pull = -9 if attacking else 0
+        c.drawPath(path([(hand[0] - 2, hand[1] - 20), (hand[0] - 2 + pull, hand[1] - 3),
+                         (hand[0] - 2, hand[1] + 14)], False), stroke((250, 246, 230), 1.3))
+        if attacking:
+            limb(c, (hand[0] - 11, hand[1] - 3), (hand[0] + 16, hand[1] - 3), WOOD, 2)
+    elif kind == "cav":
+        draw_weapon(c, "spear", hand, attacking)
     else:
-        long = kind == "general"
-        tip = (hand[0] + (26 if long else 20), hand[1] - (2 if attacking else (24 if long else 20)))
-        line(wood, (hand[0] - 9, hand[1] + (1 if attacking else 9)), tip, 2.6 if long else 2.2)
-        if long:                                     # 월도
-            poly(ink, [(tip[0] - 4, tip[1] - 1), (tip[0] + 11, tip[1] - 13), (tip[0] + 9, tip[1] - 1),
-                       (tip[0] + 2, tip[1] + 6)])
-            poly(steel, [(tip[0] - 2, tip[1] - 1), (tip[0] + 9, tip[1] - 11), (tip[0] + 7, tip[1] - 1),
-                         (tip[0] + 2, tip[1] + 4)])
-            circle((220, 50, 40), tip, 2.6)
+        draw_weapon(c, look["weapon"], hand, attacking)
+    circle(c, hand[0], hand[1], 4.2, look["skin"], 1.8)
+
+
+_portraits = {}
+
+
+def portrait(faction, size=132):
+    """책사의 얼굴. 촉-제갈량, 위-곽가, 오-노숙."""
+    if (faction, size) not in _portraits:
+        look = [_look(hat="scholar", beard="short"),
+                _look(hat="crown", skin=(255, 222, 188)),
+                _look(hat="scholar", beard="long", skin=(248, 204, 160))][faction]
+
+        def draw(c):
+            c.scale(size / 132, size / 132)
+            cloth = C.FACTION_COLORS[faction]
+            circle(c, 66, 66, 60, (255, 232, 178), 5)
+            poly(c, [(26, 118), (42, 82), (66, 76), (92, 82), (108, 118), (66, 128)],
+                 (232, 236, 228) if faction == C.SHU else shade(cloth, 1.15), 3)
+            poly(c, [(52, 80), (66, 108), (82, 80)], shade(cloth, 0.7), 2.4)
+            c.save()
+            c.translate(62, 56)
+            c.scale(2.0, 2.0)
+            draw_head(c, 0, 0, 15, look, faction)
+            c.restore()
+            if faction == C.SHU:                             # 백우선
+                for a in range(-3, 4):
+                    ang = -math.pi / 2 + a * 0.24
+                    tip = (100 + math.cos(ang) * 34, 112 + math.sin(ang) * 34)
+                    limb(c, (100, 112), tip, (250, 250, 244), 8, 1.6)
+                limb(c, (100, 112), (96, 126), WOOD, 5)
+
+        _portraits[(faction, size)] = toon.render(size, size, draw)
+    return _portraits[(faction, size)]
+
+
+# -------------------------------------------------------------------- 지도
+def roof(c, cx, y, w, h, color):
+    """처마 끝이 말려 올라간 한(漢)대풍 기와지붕."""
+    p = skia.Path()
+    p.moveTo(cx - w / 2 - 16, y - 12)
+    p.quadTo(cx - w / 2, y + 2, cx - w / 2 + 16, y)
+    p.lineTo(cx + w / 2 - 16, y)
+    p.quadTo(cx + w / 2, y + 2, cx + w / 2 + 16, y - 12)
+    p.quadTo(cx + w / 3, y - h * 0.45, cx + w / 4, y - h)
+    p.lineTo(cx - w / 4, y - h)
+    p.quadTo(cx - w / 3, y - h * 0.45, cx - w / 2 - 16, y - 12)
+    p.close()
+    c.drawPath(p, gradient((0, y - h), (0, y), [shade(color, 1.35), color]))
+    c.drawPath(p, stroke(INK, 3.4))
+    for i in range(-3, 4):
+        c.drawLine(cx + i * w / 15, y - h + 5, cx + i * w / 8.4, y - 4, stroke(shade(color, 0.6), 2.2))
+    box(c, cx - w / 4 - 6, y - h - 7, w / 2 + 12, 9, GOLD, 4, 2.4)
+
+
+def _tree(c, rng, x, y, r, pine):
+    oval(c, x - r, y - r * 0.3, r * 2.2, r * 0.7, (0, 0, 0), 0, 55)
+    box(c, x - 4, y - r * 0.9, 9, r * 0.95, (148, 96, 56), 3, 2.4)
+    if pine:
+        for i in range(3):
+            w, top = r * (1.15 - i * 0.24), y - r * 0.55 - i * r * 0.55
+            poly(c, [(x - w, top), (x, top - r * 1.05), (x + w, top), (x, top - r * 0.18)],
+                 shade((58, 146, 84), 1 + i * 0.13), 2.6)
+    else:
+        blossom = rng.random() < 0.14                        # 복숭아꽃
+        base = (255, 162, 182) if blossom else (104, 180, 70)
+        for dx, dy, rr in ((-0.6, -1.15, 0.72), (0.6, -1.2, 0.76), (0, -1.75, 0.9), (0, -1.1, 0.8)):
+            circle(c, x + dx * r, y + dy * r, r * rr, base, 2.6)
+        for dx, dy, rr in ((-0.6, -1.15, 0.72), (0.6, -1.2, 0.76), (0, -1.75, 0.9), (0, -1.1, 0.8)):
+            circle(c, x + dx * r, y + dy * r, r * rr - 2, base, 0)
+        circle(c, x - r * 0.25, y - r * 2.1, r * 0.28, shade(base, 1.2), 0)
+
+
+def _mountain(c, x, y, size):
+    poly(c, [(x - size, y), (x - size * 0.3, y - size * 0.85), (x - size * 0.05, y - size * 0.65),
+             (x + size * 0.22, y - size * 1.05), (x + size, y)], (140, 154, 132), 3.4)
+    poly(c, [(x + size * 0.22, y - size * 1.05), (x + size, y), (x + size * 0.3, y)], (112, 126, 116), 0)
+    poly(c, [(x + size * 0.22, y - size * 1.05), (x + size * 0.45, y - size * 0.74),
+             (x + size * 0.3, y - size * 0.82), (x + size * 0.2, y - size * 0.7),
+             (x + size * 0.06, y - size * 0.83)], (250, 250, 244), 2.4)
+
+
+def _fort(c, rng, spec):
+    _, _, x, y, r, owner, castle = spec
+    hw, hh = r * 0.92, r * 0.72
+    box(c, x - hw, y - hh, hw * 2, hh * 2, (232, 204, 148), 24, 3.4)
+    for gy in range(int(y - hh) + 14, int(y + hh) - 30, 30):
+        for gx in range(int(x - hw) + 14, int(x + hw) - 40, 40):
+            box(c, gx + (gy % 60) // 3, gy, 34, 24, shade((226, 196, 142), rng.uniform(0.94, 1.07)), 7, 0)
+
+    stone = (204, 176, 140)
+
+    def wall(left, top, width, height):
+        box(c, left + 6, top + 9, width, height, (120, 96, 70), 4, 0)
+        box(c, left, top, width, height, stone, 4, 3)
+        if width > height:
+            for bx in range(int(left) + 4, int(left + width) - 16, 26):
+                box(c, bx, top - 11, 17, 14, (230, 206, 168), 3, 2.4)
         else:
-            poly(steel, [(tip[0] - 2, tip[1] - 3), (tip[0] + 6, tip[1] - 6), (tip[0] + 2, tip[1] + 2)])
-    circle(skin, hand, 2.2)
+            for by in range(int(top) + 4, int(top + height) - 16, 26):
+                box(c, left - 6, by, 14, 17, (230, 206, 168), 3, 2.4)
+
+    gate = 90
+    for top in (y - hh, y + hh - 28):
+        wall(x - hw, top, hw - gate, 28)
+        wall(x + gate, top, hw - gate, 28)
+    for left in (x - hw, x + hw - 28):
+        wall(left, y - hh, 28, hh - gate)
+        wall(left, y + gate, 28, hh - gate)
+
+    tile = shade(C.FACTION_COLORS[owner], 0.8) if castle else (118, 104, 110)
+    for tx in (x - hw + 14, x + hw - 14):
+        for ty in (y - hh + 14, y + hh - 14):
+            box(c, tx - 28, ty - 26, 56, 52, stone, 5, 3)
+            box(c, tx - 19, ty - 50, 38, 28, (206, 66, 46), 3, 2.6)
+            box(c, tx - 7, ty - 44, 14, 16, (80, 34, 26), 6, 1.6)
+            roof(c, tx, ty - 48, 62, 30, tile)
+
+    top = y - hh + 68
+    levels = 3 if castle else 2
+    base_w = 168 if castle else 116
+    box(c, x - base_w / 2 - 18, top + 6, base_w + 36, 30, stone, 5, 3)
+    for i in range(levels):
+        w = base_w - i * 34
+        by = top - i * 52
+        box(c, x - w / 2 + 8, by - 28, w - 16, 38, (214, 72, 50), 3, 2.8)
+        for k in range(4):
+            lx = x - w / 2 + 18 + k * (w - 46) / 3
+            box(c, lx, by - 20, 10, 28, (104, 40, 30), 4, 1.6)
+        roof(c, x, by - 26, w + 16, 34, tile)
 
 
-# -------------------------------------------------------------------- 지형
 def build_map():
     """전장 전체를 한 번만 그려 둔다."""
     rng = random.Random(7)
-    surf = pygame.Surface((C.MAP_W, C.MAP_H)).convert()
-    surf.fill((108, 128, 70))
-    patch = pygame.Surface((C.MAP_W, C.MAP_H), pygame.SRCALPHA)
-    tones = [(92, 116, 60), (124, 142, 76), (138, 138, 82), (100, 122, 66)]
-    for _ in range(2600):
-        w, h = rng.randint(40, 190), rng.randint(24, 90)
-        pygame.draw.ellipse(patch, (*rng.choice(tones), 70),
-                            (rng.randint(-60, C.MAP_W), rng.randint(-40, C.MAP_H), w, h))
-    surf.blit(patch, (0, 0))
-    for _ in range(15000):
-        x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
-        col = rng.choice([(76, 100, 48), (150, 164, 90), (88, 108, 56)])
-        for dx in (-3, 0, 3):
-            pygame.draw.line(surf, col, (x, y), (x + dx, y - rng.randint(3, 7)), 1)
 
-    # 길
-    pts = {p[0]: (p[2], p[3]) for p in C.POINTS}
-    roads = []
-    for home, b_near, b_far in (("blue_castle", 0, 1), ("red_castle", 1, 0)):
-        for lane, by in zip(("north", "center", "south"), C.BRIDGES_Y):
-            near, far = C.RIVERS_X[b_near], C.RIVERS_X[b_far]
-            roads.append([pts[home], (near, by), pts[lane]])
-    roads.append([pts["north"], pts["center"], pts["south"]])
-    for width, color in ((62, (132, 114, 72)), (48, (164, 140, 92))):
-        for road in roads:
-            for (ax, ay), (bx, by) in zip(road, road[1:]):
-                n = int(math.hypot(bx - ax, by - ay) / 14) + 1
-                for i in range(n + 1):
-                    t = i / n
-                    wob = math.sin(t * math.pi * 3) * 16
-                    pygame.draw.circle(surf, color, (int(ax + (bx - ax) * t),
-                                                     int(ay + (by - ay) * t + wob * (bx != ax))),
-                                       width // 2)
-    for _ in range(9000):
-        x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
-        r, g, b = surf.get_at((x, y))[:3]
-        if r > 150 and g < 150:
-            pygame.draw.circle(surf, shade((r, g, b), rng.choice([0.82, 1.14])), (x, y), rng.randint(1, 3))
+    def draw(c):
+        c.drawRect(skia.Rect.MakeWH(C.MAP_W, C.MAP_H), fill((142, 200, 88)))
+        for _ in range(2400):
+            w, h = rng.randint(60, 220), rng.randint(30, 100)
+            oval(c, rng.randint(-60, C.MAP_W), rng.randint(-40, C.MAP_H), w, h,
+                 rng.choice([(130, 188, 78), (158, 212, 98), (168, 208, 96), (124, 182, 82)]), 0, 150)
+        for _ in range(5200):
+            x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
+            col = rng.choice([(86, 146, 56), (188, 228, 112), (100, 160, 62)])
+            for dx in (-5, 0, 5):
+                c.drawLine(x, y, x + dx, y - rng.randint(6, 10), stroke(col, 2.2))
+        for _ in range(900):
+            x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
+            petal = rng.choice([(255, 255, 246), (255, 214, 90), (255, 160, 190)])
+            for a in range(5):
+                circle(c, x + math.cos(a * 1.257) * 4, y + math.sin(a * 1.257) * 4, 3, petal, 0)
+            circle(c, x, y, 2, (232, 140, 40), 0)
 
-    # 강과 다리
-    for rx in C.RIVERS_X:
-        for half, color in ((C.RIVER_HALF_W + 14, (150, 134, 94)), (C.RIVER_HALF_W, (64, 112, 140)),
-                            (C.RIVER_HALF_W - 18, (52, 96, 130))):
-            left, right = [], []
-            for y in range(-20, C.MAP_H + 21, 20):
-                wob = math.sin(y / 90 + rx) * 7
-                left.append((rx - half + wob, y))
-                right.append((rx + half + wob, y))
-            pygame.draw.polygon(surf, color, left + right[::-1])
+        pts = {p[0]: (p[2], p[3]) for p in C.POINTS}
+        links = [("luoyang", i) for i in ("hanzhong", "hefei", "jingzhou")]
+        links += [("shu_capital", i) for i in ("luoyang", "hanzhong", "jingzhou")]
+        links += [("wei_capital", i) for i in ("luoyang", "hanzhong", "hefei")]
+        links += [("wu_capital", i) for i in ("luoyang", "hefei", "jingzhou")]
+        for width, col in ((74, (150, 112, 66)), (62, (232, 198, 132)), (30, (240, 212, 150))):
+            for a, b in links:
+                c.drawLine(*pts[a], *pts[b], stroke(col, width))
+        for _ in range(9000):
+            a, b = rng.choice(links)
+            t = rng.random()
+            x = pts[a][0] + (pts[b][0] - pts[a][0]) * t + rng.randint(-24, 24)
+            y = pts[a][1] + (pts[b][1] - pts[a][1]) * t + rng.randint(-24, 24)
+            oval(c, x, y, rng.randint(3, 8), rng.randint(3, 5), (196, 158, 100), 0, 170)
+
+        for river in C.RIVERS:
+            (ax, ay), (bx, by) = river["a"], river["b"]
+            (nx, ny), (tx, ty) = river["n"], river["t"]
+            curve = skia.Path()
+            curve.moveTo(ax, ay)
+            curve.lineTo(bx, by)
+            c.drawPath(curve, stroke((92, 70, 42), C.RIVER_HALF_W * 2 + 30))
+            c.drawPath(curve, stroke((236, 210, 150), C.RIVER_HALF_W * 2 + 22))
+            c.drawPath(curve, stroke((74, 176, 224), C.RIVER_HALF_W * 2))
+            c.drawPath(curve, stroke((54, 150, 210), C.RIVER_HALF_W))
+            for _ in range(90):
+                along = rng.uniform(-C.RIVER_HALF_LEN, C.RIVER_HALF_LEN)
+                across = rng.uniform(-38, 38)
+                x = river["mid"][0] + tx * along + nx * across
+                y = river["mid"][1] + ty * along + ny * across
+                wave = skia.Path()
+                wave.moveTo(x - 12, y)
+                wave.quadTo(x - 6, y - 7, x, y)
+                wave.quadTo(x + 6, y + 7, x + 12, y)
+                c.drawPath(wave, stroke((214, 244, 255), 2.4, 210))
+            # 다리
+            c.save()
+            c.translate(*river["mid"])
+            c.rotate(math.degrees(math.atan2(ny, nx)))
+            length = C.RIVER_HALF_W + 34
+            box(c, -length - 4, -C.BRIDGE_HALF_W - 4, length * 2 + 8, C.BRIDGE_HALF_W * 2 + 16,
+                (96, 62, 38), 8, 0)
+            x = -length
+            while x < length - 4:
+                box(c, x, -C.BRIDGE_HALF_W, 19, C.BRIDGE_HALF_W * 2,
+                    rng.choice([(206, 148, 86), (190, 132, 76), (218, 162, 98)]), 4, 2.2)
+                x += 19
+            for side in (-C.BRIDGE_HALF_W, C.BRIDGE_HALF_W):
+                limb(c, (-length, side), (length, side), (214, 82, 54), 8, 2.6)
+                for px in range(-int(length), int(length) + 1, 36):
+                    circle(c, px, side, 9, (226, 96, 62), 2.6)
+                    circle(c, px, side - 2, 3.6, GOLD, 1.2)
+            c.restore()
+
+        for spec in C.POINTS:
+            _fort(c, rng, spec)
+
+        # 강 이름
+        face = skia.Font(toon._face("ui"), 40)
+        for river in C.RIVERS:
+            x = river["mid"][0] + river["t"][0] * 250
+            y = river["mid"][1] + river["t"][1] * 250
+            w = face.measureText(river["name"])
+            c.drawString(river["name"], x - w / 2, y + 14, face, stroke(INK, 7))
+            c.drawString(river["name"], x - w / 2, y + 14, face, fill((236, 250, 255)))
+
+        def free(x, y):
+            def near_line(ax, ay, bx, by, gap):
+                dx, dy = bx - ax, by - ay
+                t = max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+                return math.hypot(x - ax - dx * t, y - ay - dy * t) < gap
+
+            return not (any(math.hypot(x - p[2], y - p[3]) < p[4] + 100 for p in C.POINTS)
+                        or any(near_line(*pts[a], *pts[b], 90) for a, b in links)
+                        or any(near_line(*r["a"], *r["b"], C.RIVER_HALF_W + 60) for r in C.RIVERS))
+
+        trees = []
         for _ in range(420):
-            x, y = rx + rng.randint(-40, 30), rng.randrange(C.MAP_H)
-            pygame.draw.arc(surf, (134, 176, 190), (x, y, rng.randint(12, 26), 8), 0.3, 2.8, 1)
-        for by in C.BRIDGES_Y:
-            rect = pygame.Rect(rx - C.RIVER_HALF_W - 30, by - C.BRIDGE_HALF_H, (C.RIVER_HALF_W + 30) * 2,
-                               C.BRIDGE_HALF_H * 2)
-            pygame.draw.rect(surf, (74, 50, 32), rect.inflate(6, 10), border_radius=4)
-            for x in range(rect.left, rect.right, 16):
-                pygame.draw.rect(surf, rng.choice([(146, 108, 68), (132, 96, 60), (156, 118, 74)]),
-                                 (x, rect.top, 14, rect.height))
-            for y in (rect.top, rect.bottom):
-                pygame.draw.line(surf, (60, 40, 26), (rect.left, y), (rect.right, y), 9)
-                for x in range(rect.left, rect.right + 1, 34):
-                    pygame.draw.circle(surf, (178, 138, 90), (x, y), 7)
+            cx, cy = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
+            for _ in range(rng.randint(2, 7)):
+                x, y = cx + rng.randint(-90, 90), cy + rng.randint(-60, 60)
+                if free(x, y):
+                    trees.append((y, x, rng.randint(18, 30), rng.random() < 0.4))
+        for x in range(0, C.MAP_W + 1, 130):
+            for edge in (50, C.MAP_H + 30):
+                px, py = x + rng.randint(-30, 30), edge + rng.randint(-20, 10)
+                if all(math.hypot(px - p[2], py - p[3]) > p[4] + 170 for p in C.POINTS):
+                    _mountain(c, px, py, rng.randint(80, 130))
+        for y, x, r, pine in sorted(trees):
+            _tree(c, rng, x, y, r, pine)
 
-    for spec in C.POINTS:
-        _draw_fort(surf, rng, spec)
-
-    # 숲과 산 (길, 강, 거점은 비워 둔다)
-    def free(x, y):
-        if any(abs(x - rx) < 110 for rx in C.RIVERS_X):
-            return False
-        if any(math.hypot(x - p[2], y - p[3]) < p[4] + 90 for p in C.POINTS):
-            return False
-        r, g, _ = surf.get_at((max(0, min(C.MAP_W - 1, x)), max(0, min(C.MAP_H - 1, y))))[:3]
-        return g > r
-
-    trees = []
-    for _ in range(170):
-        cx, cy = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
-        for _ in range(rng.randint(2, 8)):
-            x, y = cx + rng.randint(-80, 80), cy + rng.randint(-55, 55)
-            if free(x, y):
-                trees.append((y, x, rng.randint(15, 27)))
-    for x in range(0, C.MAP_W, 120):
-        for edge in (30, C.MAP_H + 25):
-            if all(abs(x - rx) > 180 for rx in C.RIVERS_X):
-                _mountain(surf, x + rng.randint(-30, 30), edge + rng.randint(-20, 10),
-                          rng.randint(80, 130), rng)
-    for y, x, r in sorted(trees):
-        pygame.draw.ellipse(surf, (70, 90, 46), (x - r, y - 6, r * 2.3, r))
-        pygame.draw.rect(surf, (92, 62, 40), (x - 3, y - 14, 7, 16))
-        pine = rng.random() < 0.45
-        if pine:
-            for i in range(3):
-                w, top = r * (1.15 - i * 0.22), y - 16 - i * r * 0.55
-                pygame.draw.polygon(surf, shade((44, 84, 52), 1 + i * 0.14),
-                                    [(x - w, top), (x + w, top), (x, top - r * 1.1)])
-        else:
-            blossom = rng.random() < 0.08
-            base = (196, 124, 130) if blossom else (58, 96, 46)
-            for dx, dy, k in ((-0.5, -1.1, 0.85), (0.5, -1.2, 0.95), (0, -1.7, 1.12)):
-                pygame.draw.circle(surf, shade(base, k), (int(x + dx * r), int(y + dy * r)), int(r * 0.8))
-    return surf
-
-
-def _mountain(surf, x, y, size, rng):
-    pygame.draw.polygon(surf, (92, 96, 84), [(x - size, y), (x - size * 0.25, y - size * 0.8),
-                                             (x, y - size * 0.62), (x + size * 0.2, y - size),
-                                             (x + size, y)])
-    pygame.draw.polygon(surf, (122, 124, 110), [(x + size * 0.2, y - size), (x + size, y),
-                                                (x + size * 0.25, y)])
-    pygame.draw.polygon(surf, (214, 214, 204), [(x + size * 0.2, y - size),
-                                                (x + size * 0.38, y - size * 0.76),
-                                                (x + size * 0.18, y - size * 0.82),
-                                                (x + size * 0.06, y - size * 0.72)])
-
-
-def roof(surf, cx, y, w, h, color):
-    """처마 끝이 올라간 기와지붕."""
-    pts = [(cx - w / 2 - 12, y - 6), (cx - w / 2 + 4, y), (cx + w / 2 - 4, y), (cx + w / 2 + 12, y - 6),
-           (cx + w / 4, y - h), (cx - w / 4, y - h)]
-    pygame.draw.polygon(surf, color, pts)
-    pygame.draw.polygon(surf, shade(color, 0.55), pts, 2)
-    for i in range(-3, 4):
-        pygame.draw.line(surf, shade(color, 0.72), (cx + i * w / 14, y - h + 3), (cx + i * w / 8, y - 2), 2)
-    pygame.draw.line(surf, (214, 176, 80), (cx - w / 4, y - h), (cx + w / 4, y - h), 4)
-
-
-def _draw_fort(surf, rng, spec):
-    _, _, x, y, r, owner, castle = spec
-    half_w, half_h = int(r * 0.9), int(r * 0.72)
-    court = pygame.Rect(x - half_w, y - half_h, half_w * 2, half_h * 2)
-    pygame.draw.rect(surf, (160, 146, 112), court, border_radius=18)
-    for gx in range(court.left + 8, court.right - 20, 34):
-        for gy in range(court.top + 8, court.bottom - 16, 26):
-            pygame.draw.rect(surf, shade((164, 150, 116), rng.uniform(0.9, 1.08)),
-                             (gx + (gy % 52) // 3, gy, 30, 22), border_radius=4)
-
-    stone = (138, 128, 112)
-
-    def wall(ax, ay, bx, by):
-        rect = pygame.Rect(min(ax, bx), min(ay, by), abs(bx - ax) or 26, abs(by - ay) or 26)
-        pygame.draw.rect(surf, (70, 64, 54), rect.move(5, 9))
-        pygame.draw.rect(surf, stone, rect)
-        pygame.draw.rect(surf, (84, 76, 66), rect, 2)
-        if rect.width > rect.height:
-            for bxx in range(rect.left, rect.right - 10, 22):
-                pygame.draw.rect(surf, (166, 156, 136), (bxx + 3, rect.top - 9, 13, 11))
-        else:
-            for byy in range(rect.top, rect.bottom - 10, 22):
-                pygame.draw.rect(surf, (166, 156, 136), (rect.left - 4, byy + 3, 11, 13))
-
-    gate = 85
-    for yy in (court.top, court.bottom - 26):
-        wall(court.left, yy, x - gate, yy)
-        wall(x + gate, yy, court.right, yy)
-    for xx in (court.left, court.right - 26):
-        wall(xx, court.top, xx, y - gate)
-        wall(xx, y + gate, xx, court.bottom)
-
-    tile = (64, 76, 96) if castle else (92, 74, 62)
-    for tx in (court.left + 13, court.right - 13):
-        for ty in (court.top + 13, court.bottom - 13):
-            pygame.draw.rect(surf, (118, 108, 94), (tx - 26, ty - 26, 52, 52))
-            pygame.draw.rect(surf, (146, 46, 36), (tx - 18, ty - 46, 36, 24))
-            roof(surf, tx, ty - 44, 56, 26, tile)
-
-    # 누각
-    top = y - half_h + 62
-    levels = 3 if castle else 2
-    base_w = 150 if castle else 104
-    pygame.draw.rect(surf, (120, 112, 98), (x - base_w / 2 - 14, top + 8, base_w + 28, 26))
-    for i in range(levels):
-        w = base_w - i * 30
-        by = top - i * 46
-        pygame.draw.rect(surf, (150, 50, 38), (x - w / 2 + 8, by - 22, w - 16, 32))
-        for k in range(4):
-            pygame.draw.rect(surf, (58, 26, 20), (x - w / 2 + 16 + k * (w - 40) / 3, by - 16, 8, 24))
-        roof(surf, x, by - 20, w + 12, 28, tile)
+    surface = skia.Surface(C.MAP_W, C.MAP_H)
+    draw(surface.getCanvas())
+    return toon.to_pygame(surface).convert()
 
 
 # ------------------------------------------------------------------ 시작 화면
 def title_backdrop(w, h):
     rng = random.Random(11)
-    s = pygame.Surface((w, h)).convert()
-    stops = [(0.0, (24, 26, 58)), (0.45, (132, 62, 72)), (0.68, (232, 134, 72)), (1.0, (248, 190, 110))]
-    for y in range(h):
-        t = y / h
-        for (a, ca), (b, cb) in zip(stops, stops[1:]):
-            if a <= t <= b:
-                k = (t - a) / (b - a)
-                pygame.draw.line(s, [ca[i] + (cb[i] - ca[i]) * k for i in range(3)], (0, y), (w, y))
-    pygame.draw.circle(s, (255, 214, 140), (int(w * 0.72), int(h * 0.56)), 72)
-    for base, amp, color in ((0.62, 110, (112, 66, 86)), (0.71, 90, (78, 46, 66)), (0.81, 60, (48, 30, 44))):
-        pts = [(0, h)]
-        x = 0
-        while x <= w + 80:
-            pts.append((x, h * base - rng.random() * amp))
-            x += rng.randint(50, 100)
-        pygame.draw.polygon(s, color, pts + [(w, h)])
-    dark = (20, 12, 18)
-    pygame.draw.polygon(s, dark, [(0, h), (0, h * 0.86), (w * 0.3, h * 0.9), (w * 0.62, h * 0.87),
-                                  (w, h * 0.92), (w, h)])
-    for _ in range(230):
-        x, y = rng.randrange(w), int(h * 0.91 + rng.random() * h * 0.07)
-        pygame.draw.circle(s, dark, (x, y - 24), 6)
-        pygame.draw.rect(s, dark, (x - 7, y - 20, 14, 24))
-        pygame.draw.line(s, dark, (x + 8, y), (x + 14, y - 62), 2)
-    for i, x in enumerate((70, 190, 300, w - 300, w - 185, w - 75)):
-        top = int(h * (0.6 + (i % 3) * 0.05))
-        color = C.FACTION_COLORS[0 if x < w / 2 else 1]
-        pygame.draw.line(s, dark, (x, h), (x, top), 6)
-        sgn = 1 if x < w / 2 else -1
-        pygame.draw.polygon(s, shade(color, 0.8), [(x, top), (x + sgn * 62, top + 14), (x + sgn * 48, top + 42),
-                                                  (x + sgn * 66, top + 76), (x, top + 92)])
-        pygame.draw.circle(s, (224, 182, 72), (x, top), 6)
-    return s
+
+    def draw(c):
+        sky = skia.Paint()
+        sky.setShader(skia.GradientShader.MakeLinear(
+            [skia.Point(0, 0), skia.Point(0, h)],
+            [toon.color(x) for x in ((72, 92, 190), (250, 140, 110), (255, 214, 130))]))
+        c.drawRect(skia.Rect.MakeWH(w, h), sky)
+        circle(c, w * 0.5, h * 0.66, 150, (255, 236, 160), 0)
+        for i in range(24):                                  # 햇살
+            a = i * math.tau / 24
+            poly(c, [(w / 2, h * 0.66), (w / 2 + math.cos(a) * 900, h * 0.66 + math.sin(a) * 900),
+                     (w / 2 + math.cos(a + 0.1) * 900, h * 0.66 + math.sin(a + 0.1) * 900)],
+                 (255, 244, 200), 0) if i % 2 == 0 else None
+        c.drawRect(skia.Rect.MakeWH(w, h), gradient((0, h * 0.3), (0, h), [(255, 190, 130), (255, 214, 140)], 90))
+        for x, y, s in ((140, 110, 1.0), (1080, 80, 1.3), (900, 230, 0.7), (330, 250, 0.6)):
+            for dx, dy, r in ((-50, 8, 30), (-10, -6, 46), (38, 6, 34), (0, 14, 40)):
+                circle(c, x + dx * s, y + dy * s, r * s, (255, 250, 244), 0)
+        for base, size, col in ((0.74, 190, (172, 110, 150)), (0.82, 150, (128, 92, 136))):
+            x = -40
+            while x < w + 120:
+                s = rng.randint(int(size * 0.6), size)
+                poly(c, [(x - s, h * base + 60), (x, h * base + 60 - s), (x + s, h * base + 60)], col, 3)
+                x += rng.randint(90, 170)
+        oval(c, -200, h * 0.82, w * 0.85, 300, (92, 152, 76), 4)
+        oval(c, w * 0.38, h * 0.84, w * 0.85, 300, (108, 170, 80), 4)
+        # 세 나라의 깃발과 장수
+        heroes = ((C.SHU, "관우", 92, 1), (C.WEI, "하후돈", w - 250, -1), (C.WU, "주유", w - 90, -1))
+        for (faction, _, x, sgn), top in zip(heroes, (h * 0.40, h * 0.46, h * 0.38)):
+            pole = x - sgn * 46
+            limb(c, (pole, h), (pole, top), (130, 84, 48), 8, 3)
+            flag = path([(pole, top), (pole + sgn * 104, top + 14), (pole + sgn * 82, top + 52),
+                         (pole + sgn * 108, top + 96), (pole, top + 112)])
+            c.drawPath(flag, gradient((pole, top), (pole, top + 112),
+                                      [shade(C.FACTION_COLORS[faction], 1.3), C.FACTION_COLORS[faction]]))
+            c.drawPath(flag, stroke(INK, 4))
+            circle(c, pole, top - 6, 9, GOLD, 3)
+            font = skia.Font(toon._face("fallback"), 52)
+            label = C.FACTION_HANJA[faction]
+            tx = pole + sgn * 48 - font.measureText(label) / 2
+            c.drawString(label, tx, top + 74, font, stroke(INK, 8))
+            c.drawString(label, tx, top + 74, font, fill((255, 244, 214)))
+        for faction, name, x, sgn in heroes:
+            c.save()
+            c.translate(x + 20 * sgn, h - 14)
+            c.scale(2.1 * sgn, 2.1)
+            c.translate(-FOOT[0], -FOOT[1])
+            _draw_unit(c, "general", faction, 0, False, LOOKS[name])
+            c.restore()
+
+    surface = skia.Surface(w, h)
+    draw(surface.getCanvas())
+    return toon.to_pygame(surface).convert()

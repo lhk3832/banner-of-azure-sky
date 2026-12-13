@@ -12,8 +12,9 @@ import pygame
 from . import art
 from . import config as C
 from . import render
-from .art import text
-from .render import GOLD, H, W, GameView, Renderer, panel
+from .render import BROWN, GOLD, H, W, GameView, Renderer
+from .toon import INK, panel, text
+from .tutorial import Tutorial
 
 
 class Connection:
@@ -64,11 +65,14 @@ ENTER = (pygame.K_RETURN, pygame.K_KP_ENTER)
 
 
 class Client:
-    def __init__(self, screen, host, port, name=""):
+    def __init__(self, screen, host, port, name="", save_path=os.path.join("saves", "tutorial.json")):
         self.screen = screen
         self.host, self.port = host, port
         self.name = name
-        self.faction = C.BLUE
+        self.faction = C.SHU
+        self.tutorial_path = save_path
+        self.want_tutorial = not Tutorial.is_done(save_path)
+        self.tutorial = None
         self.composing = ""
         self.error = ""
         self.conn = None
@@ -77,43 +81,55 @@ class Client:
         self.scene = "title"
         self.running = True
         self.quit_armed = 0.0
-        self.buttons = {
-            "blue": pygame.Rect(W / 2 - 214, 372, 204, 74),
-            "red": pygame.Rect(W / 2 + 10, 372, 204, 74),
-            "start": pygame.Rect(W / 2 - 130, 470, 260, 58),
-        }
+        self.buttons = {f: pygame.Rect(W / 2 - 248 + f * 170, 366, 156, 92) for f in C.FACTIONS}
+        self.buttons["tutorial"] = pygame.Rect(W / 2 - 150, 470, 300, 34)
+        self.buttons["start"] = pygame.Rect(W / 2 - 140, 514, 280, 68)
 
     # ------------------------------------------------------------- 시작 화면
     def draw_title(self):
         screen = self.screen
         screen.blit(self.backdrop, (0, 0))
-        text(screen, "창천의 깃발", (W / 2, 120), 92, (252, 226, 160), True, "center", (54, 18, 12))
-        text(screen, "천 하 쟁 패  ·  무장이 되어 군대를 승리로 이끌어라", (W / 2, 196), 22,
-             (250, 232, 200), anchor="center")
-        panel(screen, pygame.Rect(W / 2 - 250, 240, 500, 310))
-        text(screen, "장수의 이름", (W / 2, 264), 17, GOLD, True, "center")
-        box = pygame.Rect(W / 2 - 170, 284, 340, 48)
-        pygame.draw.rect(screen, (240, 228, 200), box, border_radius=6)
+        text(screen, "창천의 깃발", (W / 2, 104), 108, (255, 236, 120), title=True, anchor="center",
+             weight=20, gradient_to=(240, 108, 40))
+        text(screen, "삼국지 · 무장이 되어 군대를 승리로 이끌어라", (W / 2, 192), 27, anchor="center")
+        panel(screen, (W / 2 - 276, 226, 552, 372))
+        text(screen, "장수의 이름", (W / 2, 252), 21, BROWN, anchor="center", outline=None)
+        box = pygame.Rect(W / 2 - 176, 272, 352, 50)
+        pygame.draw.rect(screen, (255, 252, 240), box, border_radius=14)
+        pygame.draw.rect(screen, INK, box, 3, border_radius=14)
         shown = (self.name + self.composing)[:10]
-        rect = text(screen, shown or "이름을 입력하세요", box.center, 24,
-                    (40, 24, 16) if shown else (150, 130, 100), True, "center", None)
+        rect = text(screen, shown or "이름을 입력하세요", box.center, 27 if shown else 22,
+                    BROWN if shown else (178, 152, 120), anchor="center", outline=None)
         if shown and int(time.time() * 2) % 2:
-            pygame.draw.line(screen, (40, 24, 16), (rect.right + 3, box.y + 10), (rect.right + 3, box.bottom - 10), 2)
-        text(screen, "진영", (W / 2, 352), 17, GOLD, True, "center")
-        for key, side, motto in (("blue", C.BLUE, "푸른 용의 기치"), ("red", C.RED, "붉은 범의 기치")):
-            r = self.buttons[key]
-            chosen = self.faction == side
-            color = C.FACTION_COLORS[side] if chosen else art.shade(C.FACTION_COLORS[side], 0.45)
-            pygame.draw.rect(screen, color, r, border_radius=8)
-            pygame.draw.rect(screen, GOLD if chosen else (90, 74, 54), r, 3 if chosen else 1, border_radius=8)
-            text(screen, C.FACTION_NAMES[side], (r.centerx, r.y + 26), 24, bold=True, anchor="center")
-            text(screen, motto, (r.centerx, r.y + 56), 13, anchor="center")
+            pygame.draw.line(screen, BROWN, (rect.right, box.y + 12), (rect.right, box.bottom - 12), 3)
+        text(screen, "섬길 나라", (W / 2, 344), 21, BROWN, anchor="center", outline=None)
+        for faction in C.FACTIONS:
+            r = self.buttons[faction]
+            chosen = self.faction == faction
+            color = C.FACTION_COLORS[faction] if chosen else art.shade(C.FACTION_COLORS[faction], 0.55)
+            pygame.draw.rect(screen, color, r, border_radius=16)
+            pygame.draw.rect(screen, INK, r, 4, border_radius=16)
+            if chosen:
+                pygame.draw.rect(screen, GOLD, r.inflate(8, 8), 5, border_radius=20)
+            text(screen, f"{C.FACTION_HANJA[faction]} {C.FACTION_NAMES[faction]}", (r.centerx, r.y + 29), 31,
+                 anchor="center")
+            text(screen, C.FACTION_LORDS[faction], (r.centerx, r.y + 58), 15, anchor="center", weight=3)
+            text(screen, C.FACTION_MOTTOS[faction], (r.centerx, r.y + 77), 12, anchor="center", weight=3)
+        r = self.buttons["tutorial"]
+        check = pygame.Rect(r.x + 36, r.y + 7, 22, 22)
+        pygame.draw.rect(screen, (255, 252, 240), check, border_radius=5)
+        pygame.draw.rect(screen, INK, check, 3, border_radius=5)
+        if self.want_tutorial:
+            pygame.draw.lines(screen, (226, 76, 52), False,
+                              [(check.x + 4, check.y + 10), (check.x + 10, check.y + 17),
+                               (check.x + 22, check.y + 1)], 5)
+        text(screen, "책사의 가르침 받기 (F1)", (check.right + 12, r.centery), 19, BROWN, anchor="midleft",
+             outline=None)
         r = self.buttons["start"]
-        pygame.draw.rect(screen, (150, 98, 32), r, border_radius=8)
-        pygame.draw.rect(screen, GOLD, r, 2, border_radius=8)
-        text(screen, "출  진  (Enter)", r.center, 24, bold=True, anchor="center")
+        panel(screen, r.inflate(8, 10), "red")
+        text(screen, "출 진  !", r.center, 36, title=True, anchor="center")
         if self.error:
-            text(screen, self.error, (W / 2, 568), 17, (255, 150, 130), True, "center")
+            text(screen, self.error, (W / 2, 630), 20, (255, 214, 190), anchor="center")
 
     def title_event(self, e):
         if e.type == pygame.TEXTINPUT:
@@ -127,14 +143,17 @@ class Client:
             elif e.key == pygame.K_BACKSPACE and not self.composing:
                 self.name = self.name[:-1]
             elif e.key == pygame.K_TAB:
-                self.faction = 1 - self.faction
+                self.faction = (self.faction + 1) % len(C.FACTIONS)
+            elif e.key == pygame.K_F1:
+                self.want_tutorial = not self.want_tutorial
             elif e.key == pygame.K_ESCAPE:
                 self.running = False
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-            if self.buttons["blue"].collidepoint(e.pos):
-                self.faction = C.BLUE
-            elif self.buttons["red"].collidepoint(e.pos):
-                self.faction = C.RED
+            for faction in C.FACTIONS:
+                if self.buttons[faction].collidepoint(e.pos):
+                    self.faction = faction
+            if self.buttons["tutorial"].collidepoint(e.pos):
+                self.want_tutorial = not self.want_tutorial
             elif self.buttons["start"].collidepoint(e.pos):
                 self.start()
 
@@ -145,7 +164,7 @@ class Client:
             return
         self.name, self.composing = name, ""
         self.draw_title()
-        text(self.screen, "전장으로 달려가는 중…", (W / 2, 590), 20, anchor="center")
+        text(self.screen, "전장 지도를 펼치는 중…", (W / 2, 640), 24, anchor="center")
         pygame.display.flip()
         try:
             if self.renderer is None:
@@ -160,9 +179,10 @@ class Client:
         self.held = set()
         self.chat = None
         self.chat_composing = ""
-        self.show_help = True
+        self.show_help = False
         self.form = "square"
         self.last_input = (None, 0.0)
+        self.tutorial = Tutorial(self.faction, self.tutorial_path) if self.want_tutorial else None
         pygame.key.stop_text_input()
 
     # ------------------------------------------------------------- 게임
@@ -171,6 +191,8 @@ class Client:
             self.conn.close()
             self.conn = None
         self.scene = "title"
+        if self.tutorial and not self.tutorial.active:
+            self.want_tutorial = False
         self.error = message
         pygame.key.start_text_input()
 
@@ -218,16 +240,29 @@ class Client:
                 self.save_screenshot()
             elif code == pygame.KSCAN_H:
                 self.show_help = not self.show_help
+            elif e.key == pygame.K_F1:
+                self.tutorial = Tutorial(self.faction, self.tutorial_path)
+            elif code == pygame.KSCAN_T:
+                if self.tutorial and self.tutorial.active:
+                    self.tutorial.skip()
             elif code in ORDER_KEYS:
                 self.conn.send({"t": "order", "v": ORDER_KEYS[code]})
+                self.note(f"order_{ORDER_KEYS[code]}")
             elif code in SKILL_KEYS:
                 self.conn.send({"t": "skill", "v": SKILL_KEYS[code]})
+                self.note(f"skill_{SKILL_KEYS[code]}")
             elif code in RECRUIT_KEYS:
                 self.conn.send({"t": "recruit", "v": RECRUIT_KEYS[code]})
+                self.note("recruit")
             elif code == pygame.KSCAN_F:
                 names = list(C.FORMATIONS)
                 self.form = names[(names.index(self.form) + 1) % len(names)]
                 self.conn.send({"t": "formation", "v": self.form})
+                self.note("formation")
+
+    def note(self, action):
+        if self.tutorial:
+            self.tutorial.note(action)
 
     def save_screenshot(self):
         os.makedirs("screenshots", exist_ok=True)
@@ -257,7 +292,11 @@ class Client:
         self.view.update(dt)
         if self.view.state:
             chat = None if self.chat is None else self.chat + self.chat_composing
-            self.renderer.draw(self.view, chat, self.show_help)
+            me = self.view.state.get("me")
+            if self.tutorial and me and self.view.state["winner"] is None:
+                x, y = self.view.pos[me["id"]][:2]
+                self.tutorial.update(self.view.state, (x, y), attack, dt)
+            self.renderer.draw(self.view, chat, self.show_help, self.tutorial)
 
     def run(self):
         clock = pygame.time.Clock()
