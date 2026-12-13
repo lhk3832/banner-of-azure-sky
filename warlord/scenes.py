@@ -536,11 +536,11 @@ class WarSelect(Scene):
              (255, 180, 90), anchor="center")
         for i, line in enumerate(wrap(war["story"], box.w - 24)[:4]):
             text(surface, line, (x, box.y + 70 + i * 13), CREAM)
-        text(surface, "적장", (x, box.y + 126), MUTED)
+        text(surface, "적장", (x, box.y + 121), MUTED)
         slain = [] if self.REPLAY else record["slain"]
         for i, name in enumerate(war["foes"][foe]):
             col, row = i % 4, i // 4
-            px, py = x + col * 46, box.y + 137 + row * 38
+            px, py = x + col * 46, box.y + 138 + row * 38
             surface.blit(art.portrait(name, foe), (px + 6, py))
             if name in slain:
                 pygame.draw.line(surface, RED, (px + 7, py + 1), (px + 30, py + 24), 3)
