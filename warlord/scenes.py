@@ -1,0 +1,655 @@
+"""전투 밖의 화면: 이야기, 군주 고르기, 기지, 전쟁 선택, 출진, 결과."""
+
+import math
+import random
+
+import pygame
+
+from . import art
+from . import config as C
+from .pixel import (CREAM, GOLD, H, INK, MUTED, RED, W, button, gradient, panel, scaled, shade, text, width, wrap)
+from .world import josa
+
+ENTER = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
+_cache = {}
+
+
+def once(key, make):
+    if key not in _cache:
+        _cache[key] = make()
+    return _cache[key]
+
+
+def big(name, faction, k=2, legs=0, flip=False):
+    image = once(("big", name, faction, k, legs), lambda: scaled(art.figure(name, faction, legs), k))
+    return pygame.transform.flip(image, True, False) if flip else image
+
+
+def stand(surface, image, x, ground):
+    """(x, ground) 에 발을 딛고 서게 그린다."""
+    surface.blit(image, (x - image.get_width() // 2, ground - image.get_height() + 3))
+
+
+def shadow(surface, x, y, rx):
+    image = once(("shadow", rx), lambda: _ellipse(rx * 2, max(3, rx // 2), (20, 14, 20, 90)))
+    surface.blit(image, (x - rx, y - image.get_height() // 2))
+
+
+def _ellipse(w, h, color):
+    image = pygame.Surface((w, h), pygame.SRCALPHA)
+    pygame.draw.ellipse(image, color, (0, 0, w, h))
+    return image
+
+
+def mountains(surface, base, color, seed, height, step=60):
+    rng = random.Random(seed)
+    pts = [(0, base)]
+    x = -20
+    while x < W + step:
+        pts += [(x, base - rng.randint(height // 3, height)), (x + step // 2, base - rng.randint(4, height // 3))]
+        x += step
+    pts.append((W, base))
+    pygame.draw.polygon(surface, color, pts)
+
+
+def flame(surface, x, y, t, size=1.0):
+    for i in range(9):
+        phase = (t * 2.2 + i * 0.37) % 1.0
+        px = x + math.sin(i * 2.4 + t * 5) * (7 - 5 * phase) * size
+        py = y - phase * 18 * size
+        side = max(1, int((1 - phase) * 4 * size))
+        color = (255, 232, 130) if phase < 0.3 else (244, 140, 50) if phase < 0.65 else (172, 56, 40)
+        pygame.draw.rect(surface, color, (int(px) - side // 2, int(py), side, side + 1))
+
+
+def tent(surface, x, y, w, color):
+    pts = [(x, y - w * 0.66), (x + w / 2, y), (x - w / 2, y)]
+    pygame.draw.polygon(surface, (222, 206, 172), pts)
+    pygame.draw.polygon(surface, color, [(x, y - w * 0.66), (x + w * 0.16, y), (x - w * 0.16, y)])
+    pygame.draw.polygon(surface, (70, 44, 34), [(x, y - w * 0.36), (x + w * 0.08, y), (x - w * 0.08, y)])
+    pygame.draw.polygon(surface, INK, pts, 1)
+    pygame.draw.line(surface, INK, (x, y - w * 0.66), (x, y - w * 0.66 - 7))
+    pygame.draw.rect(surface, color, (x + 1, y - w * 0.66 - 7, 7, 4))
+
+
+class Scene:
+    def __init__(self, app):
+        self.app = app
+        self.t = 0.0
+
+    def update(self, dt):
+        self.t += dt
+
+    def event(self, e):
+        pass
+
+    def draw(self, surface):
+        pass
+
+    def leave(self):
+        pass
+
+    def clicked(self, e, rect):
+        return e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and pygame.Rect(rect).collidepoint(e.pos)
+
+    def key(self, e, *keys):
+        return e.type == pygame.KEYDOWN and e.key in keys
+
+    def hover(self, rect):
+        return pygame.Rect(rect).collidepoint(self.app.mouse)
+
+
+# ------------------------------------------------------------------ 이야기
+STORY = [
+    ("후한 말", "황실은 힘을 잃고, 간신이 조정을 어지럽혔습니다. 백성의 울음이 들판을 덮었습니다."),
+    ("황건의 난", "누런 두건의 무리가 일어나 온 천하에 불길이 번졌습니다. 고을마다 연기가 솟았습니다."),
+    ("세 개의 깃발", "난세는 영웅을 부릅니다. 세 사람이 저마다의 뜻을 품고 군사를 일으켰습니다."),
+]
+
+
+class Story(Scene):
+    SKIP = (W - 92, 10, 82, 20)
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.page = 0
+
+    def advance(self):
+        if self.t * 26 < len(STORY[self.page][1]):
+            self.t = 99.0                       # 글을 한 번에 보여 준다
+        elif self.page < len(STORY) - 1:
+            self.page, self.t = self.page + 1, 0.0
+        else:
+            self.app.go("lord")
+
+    def event(self, e):
+        if self.clicked(e, self.SKIP) or self.key(e, pygame.K_ESCAPE):
+            self.app.go("lord")
+        elif self.key(e, *ENTER) or (e.type == pygame.MOUSEBUTTONDOWN and e.button == 1):
+            self.advance()
+
+    def draw(self, surface):
+        (self._court, self._rebels, self._heroes)[self.page](surface)
+        box = pygame.Rect(40, H - 92, W - 80, 80)
+        panel(surface, box)
+        title, body = STORY[self.page]
+        panel(surface, (box.x + 12, box.y - 12, width(title) + 24, 22), "red")
+        text(surface, title, (box.x + 24, box.y - 7), GOLD)
+        shown = body[:int(self.t * 26)]
+        for i, line in enumerate(wrap(shown, box.w - 40)):
+            text(surface, line, (box.x + 20, box.y + 20 + i * 18), CREAM)
+        if len(shown) == len(body) and int(self.app.clock * 2) % 2:
+            text(surface, "▼ 클릭", (box.right - 14, box.bottom - 8), GOLD, anchor="bottomright")
+        button(surface, self.SKIP, "건너뛰기", self.hover(self.SKIP), "dim" if not self.hover(self.SKIP) else "wood")
+
+    def _court(self, surface):
+        gradient(surface, (0, 0, W, H), [(0, (52, 26, 58)), (0.45, (190, 78, 62)), (0.7, (246, 164, 84))])
+        pygame.draw.circle(surface, (255, 220, 140), (470, 150 + min(40, self.t * 3)), 36)
+        mountains(surface, 250, (94, 50, 72), 3, 90, 90)
+        dark = (42, 24, 40)
+        pygame.draw.rect(surface, dark, (0, 232, W, H))
+        for x, y, half in ((320, 92, 130), (320, 132, 170), (100, 160, 70), (540, 160, 70)):
+            art.roof(surface, x, y, half, 30 if half > 100 else 22, (58, 34, 52))
+            pygame.draw.rect(surface, dark, (x - half + 26, y + 28 if half > 100 else y + 20, (half - 26) * 2, 110))
+        for x in range(206, 440, 28):
+            pygame.draw.rect(surface, (238, 170, 80), (x, 180, 8, 22))
+        for i in range(12):
+            x = (i * 57 + self.t * 9) % (W + 30) - 15
+            pygame.draw.line(surface, dark, (x, 60 + i % 4 * 13), (x + 4, 58 + i % 4 * 13))
+            pygame.draw.line(surface, dark, (x + 4, 58 + i % 4 * 13), (x + 8, 60 + i % 4 * 13))
+
+    def _rebels(self, surface):
+        gradient(surface, (0, 0, W, H), [(0, (18, 16, 36)), (0.6, (96, 40, 46)), (0.8, (150, 70, 40))])
+        for i in range(40):
+            surface.set_at(((i * 97) % W, (i * 53) % 110), (210, 210, 230))
+        mountains(surface, 218, (44, 28, 44), 9, 70, 70)
+        for i, (x, y) in enumerate(((80, 200), (170, 214), (500, 204), (574, 222))):
+            pygame.draw.rect(surface, (34, 22, 32), (x - 24, y - 20, 48, 30))
+            art.roof(surface, x, y - 34, 32, 14, (48, 30, 40))
+            flame(surface, x - 6, y - 26, self.app.clock + i, 1.8)
+            flame(surface, x + 12, y - 16, self.app.clock * 1.2 + i, 1.2)
+        pygame.draw.rect(surface, (50, 34, 36), (0, 228, W, H))
+        step = int(self.app.clock * 5) % 2
+        for row, (ground, k, count) in enumerate(((236, 1, 16), (262, 2, 9))):
+            for i in range(count):
+                x = (i * (W + 80) / count + self.t * (14 + row * 10) + row * 30) % (W + 80) - 40
+                stand(surface, big(None, C.NEUTRAL, k, 1 + (step + i) % 2), int(x), ground + (i % 3) * 3)
+                if i % 3 == 0:
+                    flame(surface, int(x) - 9 * k, ground - 27 * k, self.app.clock + i, 0.6 * k)
+
+    def _heroes(self, surface):
+        gradient(surface, (0, 0, W, H), [(0, (78, 112, 172)), (0.55, (246, 196, 132)), (0.75, (255, 232, 170))])
+        pygame.draw.circle(surface, (255, 246, 206), (320, 190), 58)
+        mountains(surface, 224, (128, 112, 140), 5, 100, 80)
+        mountains(surface, 248, (86, 108, 92), 8, 56, 50)
+        pygame.draw.rect(surface, (116, 138, 82), (0, 244, W, H))
+        for faction, x in zip(C.FACTIONS, (150, 320, 490)):
+            flag = once(("flag3", faction, int(self.app.clock * 4) % 2),
+                        lambda: scaled(art.flag(faction, int(self.app.clock * 4) % 2, 40), 3))
+            surface.blit(flag, (x + 14, 134))
+            shadow(surface, x, 254, 30)
+            stand(surface, big(C.LORD_NAMES[faction], faction, 3), x, 256)
+
+
+# ------------------------------------------------------------------ 군주 고르기
+class LordSelect(Scene):
+    CARDS = [pygame.Rect(48 + i * 188, 64, 168, 252) for i in range(3)]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.pick = app.campaign.faction or C.SHU
+
+    def choose(self, faction):
+        self.app.campaign.faction = faction
+        self.app.campaign.save()
+        self.app.go("base")
+
+    def event(self, e):
+        for faction, card in enumerate(self.CARDS):
+            if self.clicked(e, card):
+                self.choose(faction)
+        if e.type == pygame.MOUSEMOTION:
+            self.pick = next((f for f, card in enumerate(self.CARDS) if card.collidepoint(e.pos)), self.pick)
+        if self.key(e, pygame.K_LEFT):
+            self.pick = (self.pick - 1) % 3
+        elif self.key(e, pygame.K_RIGHT):
+            self.pick = (self.pick + 1) % 3
+        elif self.key(e, *ENTER):
+            self.choose(self.pick)
+
+    def draw(self, surface):
+        gradient(surface, (0, 0, W, H), [(0, (36, 24, 40)), (1, (92, 52, 46))])
+        text(surface, "당신은 어느 깃발 아래 서겠습니까?", (W // 2, 30), GOLD, 2, anchor="center")
+        for faction, card in enumerate(self.CARDS):
+            chosen = faction == self.pick
+            r = card.move(0, -4 if chosen else 0)
+            panel(surface, r, "wood")
+            pygame.draw.rect(surface, shade(C.FACTION_COLORS[faction], 0.75 if chosen else 0.42), r.inflate(-12, -12))
+            if chosen:
+                pygame.draw.rect(surface, GOLD, r.inflate(2, 2), 2)
+            flag = scaled(art.flag(faction, int(self.app.clock * 4) % 2 if chosen else 0, 40), 2)
+            surface.blit(flag, (r.right - 52, r.y + 20))
+            shadow(surface, r.centerx - 6, r.y + 150, 34)
+            legs = 0
+            stand(surface, big(C.LORD_NAMES[faction], faction, 4, legs), r.centerx - 8, r.y + 152)
+            text(surface, C.LORD_NAMES[faction], (r.centerx, r.y + 174), CREAM, 2, anchor="center")
+            text(surface, f"{C.FACTION_HANJA[faction]}  {C.FACTION_NAMES[faction]}", (r.centerx, r.y + 198), GOLD,
+                 anchor="center")
+            for i, line in enumerate(wrap(C.FACTION_MOTTOS[faction], r.w - 24)):
+                text(surface, line, (r.centerx, r.y + 220 + i * 14), CREAM, anchor="center")
+        text(surface, "깃발을 클릭하십시오  (← → 와 Enter)", (W // 2, H - 18), MUTED, anchor="center")
+
+
+# ------------------------------------------------------------------ 기지
+GENERAL_LINES = {
+    "관우": "형님, 명만 내리십시오.", "장비": "싸움이오? 내가 먼저 가겠소!", "조운": "이 한 몸, 주공의 창이 되겠습니다.",
+    "마초": "서량의 기병은 준비되었습니다.", "황충": "늙었다 마시오. 활은 아직 팽팽하오.",
+    "하후돈": "선봉은 내게 맡기시오.", "장료": "적이 많을수록 공이 크지요.", "허저": "주공 곁은 내가 지키오.",
+    "서황": "진을 단단히 갖추었습니다.", "하후연": "빠르게 치고 빠지겠습니다.", "주유": "바람의 때를 읽어야 합니다.",
+    "감녕": "방울 소리가 들리면 내가 온 것이오!", "태사자": "약속은 반드시 지킵니다.",
+    "여몽": "괄목상대하게 해 드리지요.", "황개": "이 몸을 던져서라도 이기겠소.",
+}
+
+
+class Base(Scene):
+    GO = pygame.Rect(236, H - 38, 168, 30)
+    STORY = pygame.Rect(8, H - 34, 96, 24)
+    LORD = pygame.Rect(110, H - 34, 96, 24)
+    RESET = pygame.Rect(W - 104, H - 34, 96, 24)
+    SPOTS = [(92, 268), (182, 282), (458, 282), (548, 268), (590, 296)]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.faction = app.campaign.faction
+        self.speech = None                  # (말한 사람, 말, x, y, 남은 시간)
+        self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
+        record = app.campaign.record
+        total = len(C.wars_for(self.faction))
+        if app.campaign.unified():
+            greeting = "천하가 모두 주공의 것입니다!"
+        elif not record["cleared"]:
+            greeting = "주공, 작전 회의를 열어 첫 전장을 정하십시오."
+        else:
+            greeting = f"{total}곳 가운데 {len(record['cleared'])}곳을 평정했습니다. 다음은 어디입니까?"
+        self.greeting = greeting
+
+    def people(self):
+        """(이름, 발 x, 발 y). 클릭해서 말을 걸 수 있는 사람들."""
+        names = [g[0] for g in C.GENERALS[self.faction]]
+        return [(name, *spot) for name, spot in zip(names, self.SPOTS)] + [
+            (C.FACTION_ADVISORS[self.faction], 372, 262), (C.LORD_NAMES[self.faction], 320, 268)]
+
+    def event(self, e):
+        if self.clicked(e, self.GO) or self.key(e, *ENTER):
+            self.app.go("wars")
+        elif self.clicked(e, self.STORY):
+            self.app.go("story")
+        elif self.clicked(e, self.LORD):
+            self.app.go("lord")
+        elif self.clicked(e, self.RESET):
+            if self.armed > 0:
+                self.app.campaign.reset()
+                self.app.go("base")
+            else:
+                self.armed = 2.5
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for name, x, y in self.people():
+                if pygame.Rect(x - 20, y - 66, 40, 70).collidepoint(e.pos):
+                    line = GENERAL_LINES.get(name)
+                    if name == C.FACTION_ADVISORS[self.faction]:
+                        line = self.greeting
+                    elif name == C.LORD_NAMES[self.faction]:
+                        line = C.FACTION_MOTTOS[self.faction] + "."
+                    self.speech = (name, line, x, y - 70, 3.5)
+
+    def update(self, dt):
+        super().update(dt)
+        self.armed -= dt
+        if self.speech:
+            name, line, x, y, left = self.speech
+            self.speech = (name, line, x, y, left - dt) if left > dt else None
+
+    def _backdrop(self):
+        image = pygame.Surface((W, H))
+        gradient(image, (0, 0, W, H), [(0, (104, 156, 214)), (0.45, (206, 222, 228))])
+        for x, y in ((90, 34), (300, 56), (520, 28)):
+            for dx, dy, r in ((0, 0, 12), (14, -5, 15), (30, 0, 11)):
+                pygame.draw.circle(image, (242, 244, 240), (x + dx, y + dy), r)
+        mountains(image, 150, (130, 148, 176), 11, 90, 90)
+        mountains(image, 166, (102, 136, 118), 12, 52, 56)
+        pygame.draw.rect(image, (176, 146, 104), (0, 164, W, H - 164))
+        rng = random.Random(4)
+        for _ in range(900):
+            x, y = rng.randrange(W), rng.randrange(196, H)
+            pygame.draw.line(image, rng.choice([(158, 128, 90), (190, 162, 118), (128, 140, 76)]), (x, y), (x + 2, y))
+        art.wall(image, (0, 140, W, 52))
+        tile = shade(C.FACTION_COLORS[self.faction], 0.74)
+        pygame.draw.rect(image, INK, (268, 118, 104, 74))
+        pygame.draw.rect(image, (178, 62, 46), (270, 120, 100, 34))
+        for x in range(280, 362, 18):
+            pygame.draw.rect(image, (74, 34, 30), (x, 130, 9, 20))
+        art.roof(image, 320, 96, 74, 28, tile)
+        art.roof(image, 320, 76, 44, 18, tile)
+        pygame.draw.rect(image, (178, 62, 46), (298, 90, 44, 8))
+        pygame.draw.rect(image, (52, 30, 28), (298, 160, 44, 32))
+        pygame.draw.ellipse(image, (52, 30, 28), (298, 148, 44, 24))
+        for x in (30, 610):
+            pygame.draw.rect(image, (178, 62, 46), (x - 24, 96, 48, 46))
+            art.roof(image, x, 72, 36, 24, tile)
+        for x, w in ((58, 76), (582, 76), (140, 52), (500, 52)):
+            tent(image, x, 222, w, C.FACTION_COLORS[self.faction])
+        return image
+
+    def draw(self, surface):
+        faction, clock = self.faction, self.app.clock
+        surface.blit(once(("base", faction), self._backdrop), (0, 0))
+        step = int(clock * 4) % 2
+        for x in (232, 408, 200, 440):
+            surface.blit(once(("flag2", faction, step), lambda: scaled(art.flag(faction, step, 34), 2)),
+                         (x - 8, 138 if x in (232, 408) else 152))
+        drill = int(clock * 1.6) % 2                                  # 훈련하는 병사
+        for row in range(2):
+            for i in range(5):
+                for x0 in (196, 372):
+                    kind = "spear" if x0 < 300 else "bow"
+                    image = art.soldier(faction, kind, (drill + row) % 2, 1 if x0 < 300 else -1)
+                    surface.blit(image, (x0 + i * 15 + row * 6, 196 + row * 17 - (drill if i % 2 else 0)))
+        record = self.app.campaign.record
+        for name, x, y in sorted(self.people(), key=lambda p: p[2]):
+            shadow(surface, x, y, 17)
+            bob = int((clock * 1.5 + x * 0.07) % 2)
+            stand(surface, big(name, faction, 2, 0, x > 340), x, y - bob)
+            text(surface, name, (x, y + 9), GOLD if name == C.LORD_NAMES[faction] else CREAM, anchor="center")
+        pygame.draw.ellipse(surface, (96, 74, 56), (116, 296, 44, 12))
+        flame(surface, 138, 300, clock, 1.3)
+
+        panel(surface, (8, 8, 236, 42))
+        surface.blit(art.portrait(C.LORD_NAMES[faction], faction), (16, 16))
+        text(surface, f"{C.LORD_NAMES[faction]}의 진영", (50, 14), GOLD)
+        text(surface, f"평정한 전장 {len(record['cleared'])}/{len(C.wars_for(faction))} · 벤 적장 {len(record['slain'])}",
+             (50, 30), CREAM)
+        if self.app.message:
+            text(surface, self.app.message, (W // 2, 62), (255, 196, 170), anchor="center")
+        if self.speech:
+            name, line, x, y, _ = self.speech
+        else:
+            name, line, x, y = C.FACTION_ADVISORS[faction], self.greeting, 372, 192
+        self._bubble(surface, name, line, x, y)
+        button(surface, self.GO, "작전 회의 (출전)", self.hover(self.GO))
+        button(surface, self.STORY, "이야기 다시", self.hover(self.STORY), "wood")
+        button(surface, self.LORD, "군주 바꾸기", self.hover(self.LORD), "wood")
+        button(surface, self.RESET, "한 번 더!" if self.armed > 0 else "처음부터", self.hover(self.RESET), "wood")
+
+    def _bubble(self, surface, name, line, x, y):
+        lines = wrap(f"{name}: {line}", 190)
+        w = max(width(part) for part in lines) + 16
+        box = pygame.Rect(0, 0, w, 14 * len(lines) + 12)
+        box.midbottom = (max(w // 2 + 4, min(W - w // 2 - 4, x)), y)
+        panel(surface, box, "paper")
+        pygame.draw.polygon(surface, (226, 204, 160), [(x - 4, box.bottom - 2), (x + 4, box.bottom - 2), (x, box.bottom + 5)])
+        for i, part in enumerate(lines):
+            text(surface, part, (box.x + 8, box.y + 7 + i * 14), INK, outline=None)
+
+
+# ------------------------------------------------------------------ 전쟁 선택
+class WarSelect(Scene):
+    PANEL = pygame.Rect(430, 8, 202, 344)
+    GO = pygame.Rect(442, 312, 112, 30)
+    BACK = pygame.Rect(560, 312, 62, 30)
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.faction = app.campaign.faction
+        self.wars = C.wars_for(self.faction)
+        cleared = app.campaign.record["cleared"]
+        self.pick = next((w for w in self.wars if w not in cleared), self.wars[0])
+
+    def marker(self, war_id):
+        x, y = C.WARS[war_id]["spot"]
+        return pygame.Rect(x - 16, y - 18, 32, 36)
+
+    def event(self, e):
+        for war_id in self.wars:
+            if self.clicked(e, self.marker(war_id)):
+                self.pick = war_id
+        index = self.wars.index(self.pick)
+        if self.clicked(e, self.GO) or self.key(e, *ENTER):
+            self.app.go("depart", self.pick)
+        elif self.clicked(e, self.BACK) or self.key(e, pygame.K_ESCAPE):
+            self.app.go("base")
+        elif self.key(e, pygame.K_RIGHT, pygame.K_DOWN):
+            self.pick = self.wars[(index + 1) % len(self.wars)]
+        elif self.key(e, pygame.K_LEFT, pygame.K_UP):
+            self.pick = self.wars[(index - 1) % len(self.wars)]
+
+    def _map(self):
+        image = pygame.Surface((W, H))
+        image.fill((198, 176, 128))
+        rng = random.Random(21)
+        for _ in range(2600):
+            x, y = rng.randrange(W), rng.randrange(H)
+            pygame.draw.rect(image, rng.choice([(188, 166, 118), (208, 188, 140), (168, 164, 100)]), (x, y, 3, 2))
+        coast = [(384, 0), (404, 40), (388, 84), (420, 130), (402, 176), (430, 226), (402, 290), (370, 360), (W, 360),
+                 (W, 0)]
+        pygame.draw.polygon(image, (92, 140, 152), coast)
+        pygame.draw.lines(image, (60, 96, 112), False, coast[:-2], 3)
+        for _ in range(160):
+            x, y = rng.randrange(430, W), rng.randrange(H)
+            pygame.draw.line(image, (132, 176, 184), (x, y), (x + 5, y))
+        for river, name, at in (([(8, 92), (70, 106), (132, 78), (170, 120), (240, 112), (300, 122), (392, 74)], "황하", (96, 80)),
+                                ([(30, 262), (108, 236), (176, 250), (226, 236), (300, 244), (352, 212), (424, 224)], "장강", (96, 252))):
+            pygame.draw.lines(image, (70, 110, 130), False, river, 7)
+            pygame.draw.lines(image, (108, 160, 176), False, river, 3)
+            text(image, name, at, CREAM, outline=(52, 80, 100))
+        for cx, cy, n in ((60, 170, 22), (148, 172, 12), (40, 40, 10), (120, 320, 9), (300, 310, 7), (336, 40, 5)):
+            for i in range(n):
+                image.blit(art.mountain(i % 3), (cx + rng.randint(-40, 30), cy + rng.randint(-26, 20)))
+        for _ in range(90):
+            x, y = rng.randrange(10, 370), rng.randrange(20, 340)
+            if all(math.dist((x, y), C.WARS[w]["spot"]) > 34 for w in C.WARS):
+                image.blit(art.tree(rng.randrange(6)), (x, y))
+        for faction, pos in ((C.WEI, (214, 52)), (C.SHU, (92, 208)), (C.WU, (340, 282))):
+            seal = pygame.Rect(0, 0, 34, 34)
+            seal.center = pos
+            panel(image, seal, "paper")
+            pygame.draw.rect(image, C.FACTION_COLORS[faction], seal.inflate(-6, -6))
+            text(image, C.FACTION_HANJA[faction], seal.center, CREAM, 2, anchor="center")
+        pygame.draw.rect(image, (110, 74, 48), image.get_rect(), 4)
+        return image
+
+    def draw(self, surface):
+        surface.blit(once("warmap", self._map), (0, 0))
+        record = self.app.campaign.record
+        for war_id in self.wars:
+            war = C.WARS[war_id]
+            x, y = war["spot"]
+            chosen = war_id == self.pick
+            lift = int(abs(math.sin(self.app.clock * 4)) * 4) if chosen else 0
+            shadow(surface, x, y + 8, 11)
+            surface.blit(art.flag(C.foe_of(war_id, self.faction), int(self.app.clock * 4) % 2 if chosen else 0, 24),
+                         (x - 4, y - 18 - lift))
+            if war_id in record["cleared"]:
+                panel(surface, (x - 16, y - 6, 18, 18), "red")
+                text(surface, "승", (x - 7, y + 3), GOLD, anchor="center")
+            label = pygame.Rect(0, 0, width(war["name"]) + 10, 17)
+            label.midtop = (x, y + 11)
+            panel(surface, label, "red" if chosen else "wood")
+            text(surface, war["name"], label.center, GOLD if chosen else CREAM, anchor="center", outline=None)
+        title = "나갈 전쟁을 고르십시오"
+        panel(surface, (8, 8, width(title) + 20, 24))
+        text(surface, title, (18, 14), CREAM)
+        self._info(surface, record)
+
+    def _info(self, surface, record):
+        war = C.WARS[self.pick]
+        foe = C.foe_of(self.pick, self.faction)
+        box = self.PANEL
+        panel(surface, box)
+        x = box.x + 12
+        text(surface, war["name"], (box.centerx, box.y + 18), GOLD, 2, anchor="center")
+        text(surface, f"서기 {war['year']}년 · 상대 {C.FACTION_NAMES[foe]}", (box.centerx, box.y + 40), CREAM,
+             anchor="center")
+        text(surface, "난이도 " + "★" * war["level"] + "☆" * (3 - war["level"]), (box.centerx, box.y + 56),
+             (255, 180, 90), anchor="center")
+        for i, line in enumerate(wrap(war["story"], box.w - 24)):
+            text(surface, line, (x, box.y + 72 + i * 14), CREAM)
+        text(surface, "적장", (x, box.y + 146), MUTED)
+        for i, name in enumerate(war["foes"][foe]):
+            col, row = i % 4, i // 4
+            px, py = x + col * 46, box.y + 162 + row * 46
+            surface.blit(art.portrait(name, foe), (px + 6, py))
+            if name in record["slain"]:
+                pygame.draw.line(surface, RED, (px + 7, py + 1), (px + 30, py + 24), 3)
+                pygame.draw.line(surface, RED, (px + 30, py + 1), (px + 7, py + 24), 3)
+            text(surface, name, (px + 19, py + 33), MUTED if name in record["slain"] else CREAM, anchor="center")
+        text(surface, "아군", (x, box.y + 214), MUTED)
+        for i, general in enumerate(C.GENERALS[self.faction]):
+            surface.blit(art.portrait(general[0], self.faction), (x - 2 + i * 36, box.y + 230))
+        text(surface, f"본진 {josa(war['hq'][foe], '을', '를')} 차지하면 승리", (box.centerx, box.y + 276), GOLD, anchor="center")
+        button(surface, self.GO, "출 진 !", self.hover(self.GO))
+        button(surface, self.BACK, "기지로", self.hover(self.BACK), "wood")
+
+
+# ------------------------------------------------------------------ 출진
+class Depart(Scene):
+    SECONDS = 6.0
+
+    def __init__(self, app, war_id):
+        super().__init__(app)
+        self.war_id = war_id
+        self.faction = app.campaign.faction
+        self.done = False
+
+    def event(self, e):
+        if self.key(e, *ENTER, pygame.K_ESCAPE) or (e.type == pygame.MOUSEBUTTONDOWN and self.t > 0.3):
+            self.t = max(self.t, self.SECONDS)
+
+    def update(self, dt):
+        super().update(dt)
+        if self.t >= self.SECONDS and not self.done:
+            self.done = True
+            self.app.start_battle(self.war_id)
+
+    def draw(self, surface):
+        faction, t = self.faction, min(self.t, self.SECONDS)
+        war = C.WARS[self.war_id]
+        gradient(surface, (0, 0, W, H), [(0, (84, 118, 176)), (0.5, (250, 190, 128)), (0.7, (255, 226, 160))])
+        mountains_at = int(t * 8)
+        far = once("far", lambda: self._hills((132, 118, 148), 5, 110))
+        near = once("near", lambda: self._hills((92, 112, 96), 8, 60))
+        for image, speed, y in ((far, 1, 96), (near, 3, 160)):
+            offset = -(mountains_at * speed) % W
+            surface.blit(image, (offset - W, y))
+            surface.blit(image, (offset, y))
+        pygame.draw.rect(surface, (122, 140, 82), (0, 232, W, H - 232))
+        pygame.draw.rect(surface, (186, 154, 108), (0, 250, W, 44))
+        for i in range(40):
+            x = (i * 53 - int(t * 60)) % W
+            pygame.draw.line(surface, (162, 130, 92), (x, 254 + (i * 7) % 36), (x + 6, 254 + (i * 7) % 36))
+        self._gate(surface, 40 - int(max(0, t - 1.2) * 46))
+        march = max(0.0, t - 0.5) * 86
+        frame = int(self.app.clock * 6) % 2
+        column = [C.LORD_NAMES[faction]] + [g[0] for g in C.GENERALS[faction]]
+        for i, name in enumerate(column):
+            x = 40 + march - i * 76
+            if x > 36 and x < W + 60:
+                image = once(("march", name, faction, frame), lambda: scaled(art.rider(name, faction, frame), 2))
+                shadow(surface, int(x), 284, 30)
+                stand(surface, image, int(x), 286 - frame)
+                text(surface, name, (x, 205), CREAM, anchor="center")
+            for k in range(2):                                       # 뒤따르는 병사
+                sx = x - 30 - k * 18
+                if 40 < sx < W + 20:
+                    foot = once(("foot", faction, (frame + k) % 2),
+                                lambda: scaled(art.soldier(faction, "spear", (frame + k) % 2), 2))
+                    stand(surface, foot, int(sx), 308 - k * 3)
+            if i % 2 == 0 and 40 < x - 42 < W:
+                surface.blit(once(("flag2", faction, frame), lambda: scaled(art.flag(faction, frame, 34), 2)),
+                             (int(x) - 56, 226))
+        for i in range(24):                                          # 흙먼지
+            x = (march - 20 - i * 17) % (W + 40)
+            if x < march and t > 0.8:
+                pygame.draw.circle(surface, (208, 184, 140), (int(x), 290 + (i * 11) % 14), 1 + i % 3)
+        panel(surface, (W // 2 - 130, 16, 260, 30))
+        text(surface, f"{war['name']}  ·  {war['hq'][faction]}에서", (W // 2, 31), GOLD, anchor="center")
+        if t > 1.0:
+            shake = (random.randint(-2, 2), random.randint(-2, 2)) if 1.0 < t < 1.6 else (0, 0)
+            text(surface, "출 진 !", (W // 2 + shake[0], 90 + shake[1]), (255, 214, 90), 5, anchor="center")
+        text(surface, "클릭하면 바로 전장으로", (W - 10, H - 14), CREAM, anchor="bottomright")
+
+    def _hills(self, color, seed, height):
+        image = pygame.Surface((W, height + 20), pygame.SRCALPHA)
+        rng = random.Random(seed)
+        pts = [(0, height + 20), (0, height // 2)]
+        for x in range(40, W, 40):
+            pts.append((x, rng.randint(4, height - 10)))
+        pts += [(W, height // 2), (W, height + 20)]
+        pygame.draw.polygon(image, color, pts)
+        return image
+
+    def _gate(self, surface, x):
+        tile = shade(C.FACTION_COLORS[self.faction], 0.74)
+        art.wall(surface, (x - 80, 176, 84, 76))
+        pygame.draw.rect(surface, INK, (x - 6, 180, 52, 72))
+        pygame.draw.rect(surface, (58, 34, 30), (x - 4, 204, 48, 48))
+        pygame.draw.ellipse(surface, (58, 34, 30), (x - 4, 190, 48, 30))
+        pygame.draw.rect(surface, (178, 62, 46), (x - 40, 140, 84, 38))
+        for wx in range(x - 32, x + 34, 16):
+            pygame.draw.rect(surface, (74, 34, 30), (wx, 150, 8, 22))
+        art.roof(surface, x + 2, 116, 66, 26, tile)
+
+
+# ------------------------------------------------------------------ 결과
+class Result(Scene):
+    BACK = pygame.Rect(232, H - 40, 176, 30)
+
+    def __init__(self, app, result):
+        super().__init__(app)
+        self.result = result            # war, won, slain(벤 적장), fallen(쓰러진 아군), reason
+        self.faction = app.campaign.faction
+
+    def event(self, e):
+        if self.clicked(e, self.BACK) or (self.t > 0.8 and self.key(e, *ENTER)):
+            self.app.go("base")
+
+    def draw(self, surface):
+        r, faction, clock = self.result, self.faction, self.app.clock
+        war = C.WARS[r["war"]]
+        won = r["won"]
+        if won:
+            gradient(surface, (0, 0, W, H), [(0, (116, 62, 70)), (0.5, (246, 160, 84)), (0.8, (255, 224, 140))])
+            for i in range(70):
+                x = (i * 83 + math.sin(clock + i) * 12) % W
+                y = (i * 47 + clock * (26 + i % 20)) % H
+                pygame.draw.rect(surface, [(255, 224, 90), (240, 96, 72), (250, 246, 220)][i % 3], (x, y, 2, 3))
+        else:
+            gradient(surface, (0, 0, W, H), [(0, (34, 36, 52)), (1, (92, 92, 104))])
+            for i in range(110):
+                x = (i * 71 - clock * 60) % W
+                y = (i * 41 + clock * 220) % H
+                pygame.draw.line(surface, (140, 156, 186), (x, y), (x - 2, y + 6))
+        pygame.draw.rect(surface, (116, 100, 74) if won else (72, 68, 66), (0, 288, W, H - 288))
+        title = ("천하통일" if self.app.campaign.unified() else "승  리") if won else "패  배"
+        text(surface, title, (W // 2, 36), (255, 228, 100) if won else (196, 200, 216), 4, anchor="center")
+        text(surface, f"{war['name']} — {r['reason']}", (W // 2, 68), CREAM, anchor="center")
+        names = [C.LORD_NAMES[faction]] + [g[0] for g in C.GENERALS[faction] if g[0] not in r["fallen"]]
+        for i, name in enumerate(names):
+            x = W // 2 + int((i - (len(names) - 1) / 2) * 66)
+            jump = int(abs(math.sin(clock * 5 + i)) * 7) if won else 0
+            shadow(surface, x, 290, 18)
+            stand(surface, big(name, faction, 2), x, 290 - jump)
+        foe = C.foe_of(r["war"], faction)
+        for row, (label, people, owner, cross) in enumerate((("벤 적장", r["slain"], foe, True),
+                                                             ("다친 아군 (다음 전쟁에 복귀)", r["fallen"], faction, False))):
+            x = 90 + row * 290
+            panel(surface, (x - 10, 86, 180, 82))
+            text(surface, label, (x + 80, 98), GOLD, anchor="center")
+            if not people:
+                text(surface, "없음", (x + 80, 132), MUTED, anchor="center")
+            for i, name in enumerate(people[:5]):
+                px = x - 4 + i * 33
+                surface.blit(art.portrait(name, owner), (px, 110))
+                if cross:
+                    pygame.draw.line(surface, RED, (px + 1, 111), (px + 24, 134), 2)
+                text(surface, name[:3], (px + 13, 148), CREAM, anchor="center")
+        button(surface, self.BACK, "기지로 돌아가기", self.hover(self.BACK))

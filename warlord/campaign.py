@@ -1,0 +1,60 @@
+"""원정 기록: 고른 군주, 이긴 전쟁, 쓰러뜨린 적장. 화면을 모른다."""
+
+import json
+import os
+
+from . import config as C
+
+
+class Campaign:
+    def __init__(self, path=None):
+        self.path = path
+        self.faction = None             # 고른 군주 (아직 없으면 None)
+        self.tutorial_done = False
+        self.records = {f: {"cleared": [], "slain": []} for f in C.FACTIONS}
+        if path and os.path.exists(path):
+            self._load()
+
+    def _load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+            self.faction = data["faction"] if data.get("faction") in C.FACTIONS else None
+            self.tutorial_done = bool(data.get("tutorial_done"))
+            for faction in C.FACTIONS:
+                record = data.get("records", {}).get(str(faction), {})
+                self.records[faction] = {
+                    "cleared": [w for w in record.get("cleared", []) if w in C.WARS],
+                    "slain": [str(n) for n in record.get("slain", [])][:30]}
+        except (OSError, ValueError, AttributeError, TypeError, KeyError):
+            pass                        # 기록이 깨졌으면 처음부터
+
+    def save(self):
+        if not self.path:
+            return
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"faction": self.faction, "tutorial_done": self.tutorial_done,
+                       "records": {str(k): v for k, v in self.records.items()}}, f, ensure_ascii=False)
+
+    @property
+    def record(self):
+        return self.records[self.faction]
+
+    def finish(self, war_id, won, slain):
+        """한 판의 결과를 남긴다. 쓰러진 적장은 져도 돌아오지 않는다."""
+        record = self.record
+        for name in slain:
+            if name not in record["slain"] and not name.startswith("부장"):
+                record["slain"].append(name)
+        if won and war_id not in record["cleared"]:
+            record["cleared"].append(war_id)
+        self.save()
+
+    def reset(self):
+        """이 군주의 원정을 처음부터."""
+        self.records[self.faction] = {"cleared": [], "slain": []}
+        self.save()
+
+    def unified(self):
+        return set(C.wars_for(self.faction)) <= set(self.record["cleared"])

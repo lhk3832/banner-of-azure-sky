@@ -1,4 +1,7 @@
-"""pygame 클라이언트: 군주 고르기, 마우스로 지휘하기, 서버 통신."""
+"""pygame 클라이언트: 화면 흐름, 마우스 지휘, 서버 통신.
+
+이야기 → 군주 고르기 → 기지 → 전쟁 선택 → 출진 → 전투 → 결과 → 기지
+"""
 
 import json
 import os
@@ -10,19 +13,21 @@ import time
 import pygame
 
 from . import config as C
-from . import render
-from . import scene3d
-from .render import CREAM, GOLD, H, W, GameView, Renderer
-from .toon import INK, panel, shade, text
+from . import scenes
+from .campaign import Campaign
+from .pixel import GOLD, H, W, scaled
+from .render import GameView, Renderer
 from .tutorial import Tutorial
+
+FADE = 0.3
 
 
 class Connection:
-    def __init__(self, host, port, faction):
+    def __init__(self, host, port, faction, war, gone=()):
         self.sock = socket.create_connection((host, port), timeout=5)
         self.inbox = queue.Queue()
         self.closed = False
-        self.send({"t": "join", "faction": faction})
+        self.send({"t": "join", "faction": faction, "war": war, "gone": list(gone)})
         self.file = self.sock.makefile("rb")
         hello = json.loads(self.file.readline() or b'{"t":"error","text":"server closed"}')
         if hello["t"] != "welcome":
@@ -60,106 +65,18 @@ PAN_KEYS = {pygame.KSCAN_W: (0, -1), pygame.KSCAN_UP: (0, -1), pygame.KSCAN_S: (
             pygame.KSCAN_D: (1, 0), pygame.KSCAN_RIGHT: (1, 0)}
 NUMBER_KEYS = {pygame.KSCAN_1: 0, pygame.KSCAN_2: 1, pygame.KSCAN_3: 2, pygame.KSCAN_4: 3, pygame.KSCAN_5: 4}
 ENTER = (pygame.K_RETURN, pygame.K_KP_ENTER)
-PAN_SPEED = 900.0
+PAN_SPEED = 420.0
+END_PAUSE = 3.0
 
 
-class Client:
-    def __init__(self, screen, host, port, save_path=os.path.join("saves", "tutorial.json")):
-        self.screen = screen
-        self.host, self.port = host, port
-        self.faction = C.SHU
-        self.tutorial_path = save_path
-        self.want_tutorial = not Tutorial.is_done(save_path)
-        self.tutorial = None
-        self.error = ""
-        self.conn = None
-        self.renderer = None
-        self.pictures = {}
-        self.scene = "title"
-        self.running = True
-        self.quit_armed = 0.0
-        self.buttons = {f: pygame.Rect(150 + f * 232, 590, 216, 96) for f in C.FACTIONS}
-        self.buttons["start"] = pygame.Rect(882, 582, 248, 72)
-        self.buttons["tutorial"] = pygame.Rect(896, 664, 230, 34)
+class Battle(scenes.Scene):
+    """서버에 붙어 싸우는 화면."""
 
-    # ------------------------------------------------------------- 시작 화면
-    def draw_title(self):
-        screen = self.screen
-        if self.faction not in self.pictures:
-            self.pictures[self.faction] = scene3d.title_picture(self.faction)
-        screen.blit(self.pictures[self.faction], (0, 0))
-        veil = pygame.Surface((W, 180), pygame.SRCALPHA)
-        for y in range(180):
-            pygame.draw.line(veil, (14, 8, 8, min(215, y * 2)), (0, y), (W, y))
-        screen.blit(veil, (0, H - 180))
-        text(screen, "창천의 깃발", (30, 48), 54, (255, 226, 140), title=True, anchor="midleft", weight=12,
-             gradient_to=(228, 130, 52))
-        text(screen, "삼국지 · 군주가 되어 적의 본거지를 차지하라", (34, 92), 18, anchor="midleft")
-        for x, name in zip((W * 0.22, W * 0.79), scene3d.CAST[self.faction][1:]):
-            box = pygame.Rect(x - 40, 498, 80, 32)
-            pygame.draw.rect(screen, (24, 16, 14), box, border_radius=8)
-            text(screen, name, box.center, 20, CREAM, anchor="center", weight=3)
-        text(screen, C.FACTION_MOTTOS[self.faction], (W / 2, 560), 24, anchor="center")
-        for faction in C.FACTIONS:
-            r = self.buttons[faction]
-            chosen = self.faction == faction
-            panel(screen, r, "wood")
-            pygame.draw.rect(screen, shade(C.FACTION_COLORS[faction], 1.0 if chosen else 0.55), r.inflate(-16, -16),
-                             border_radius=10)
-            if chosen:
-                pygame.draw.rect(screen, GOLD, r.inflate(4, 4), 4, border_radius=18)
-            text(screen, C.LORD_NAMES[faction], (r.centerx, r.y + 35), 34, title=True, anchor="center")
-            text(screen, f"{C.FACTION_HANJA[faction]} {C.FACTION_NAMES[faction]}", (r.centerx, r.y + 67), 16,
-                 anchor="center", weight=3)
-        r = self.buttons["start"]
-        panel(screen, r, "red")
-        text(screen, "출 진  !", r.center, 36, title=True, anchor="center")
-        r = self.buttons["tutorial"]
-        check = pygame.Rect(r.x + 14, r.y + 6, 22, 22)
-        pygame.draw.rect(screen, (255, 252, 240), check, border_radius=5)
-        pygame.draw.rect(screen, INK, check, 3, border_radius=5)
-        if self.want_tutorial:
-            pygame.draw.lines(screen, (226, 76, 52), False,
-                              [(check.x + 4, check.y + 10), (check.x + 10, check.y + 17),
-                               (check.x + 22, check.y + 1)], 5)
-        text(screen, "책사의 가르침 (F1)", (check.right + 10, r.centery), 17, anchor="midleft", weight=3)
-        if self.error:
-            text(screen, self.error, (W / 2, 528), 20, (255, 214, 190), anchor="center")
-
-    def title_event(self, e):
-        if e.type == pygame.KEYDOWN:
-            if e.key in ENTER:
-                self.start()
-            elif e.key in (pygame.K_TAB, pygame.K_RIGHT):
-                self.faction = (self.faction + 1) % len(C.FACTIONS)
-            elif e.key == pygame.K_LEFT:
-                self.faction = (self.faction - 1) % len(C.FACTIONS)
-            elif e.key == pygame.K_F1:
-                self.want_tutorial = not self.want_tutorial
-            elif e.key == pygame.K_ESCAPE:
-                self.running = False
-        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-            for faction in C.FACTIONS:
-                if self.buttons[faction].collidepoint(e.pos):
-                    self.faction = faction
-            if self.buttons["tutorial"].collidepoint(e.pos):
-                self.want_tutorial = not self.want_tutorial
-            elif self.buttons["start"].collidepoint(e.pos):
-                self.start()
-
-    def start(self):
-        self.draw_title()
-        text(self.screen, "전장 지도를 펼치는 중…", (W / 2, 528), 24, anchor="center")
-        pygame.display.flip()
-        try:
-            if self.renderer is None:
-                self.renderer = Renderer(self.screen)
-            self.conn = Connection(self.host, self.port, self.faction)
-        except (OSError, ValueError) as exc:
-            self.error = f"접속하지 못했습니다: {exc}"
-            return
-        self.error = ""
-        self.scene = "game"
+    def __init__(self, app, war_id, conn):
+        super().__init__(app)
+        self.war_id, self.conn = war_id, conn
+        self.faction = app.campaign.faction
+        self.renderer = Renderer(war_id)
         self.view = GameView()
         self.held = set()
         self.chat = None
@@ -168,26 +85,24 @@ class Client:
         self.selected = None
         self.drag = None             # 우클릭 끌기: [시작점, 직전 점, 끌었는지]
         self.framed = False
-        self.tutorial = Tutorial(self.faction, self.tutorial_path) if self.want_tutorial else None
+        self.quit_armed = 0.0
+        self.ended = 0.0
+        self.reason = "승패 결정"
+        self.dead, self.slain = [], []
+        self.tutorial = None if app.campaign.tutorial_done else self._new_tutorial()
 
-    # ------------------------------------------------------------- 게임
-    def leave(self, message=""):
-        if self.conn:
-            self.conn.close()
-            self.conn = None
-        self.scene = "title"
-        if self.tutorial and not self.tutorial.active:
-            self.want_tutorial = False
-        self.error = message
+    def _new_tutorial(self):
+        return Tutorial(self.faction, C.WARS[self.war_id]["forts"][0], self._tutorial_done)
+
+    def _tutorial_done(self):
+        self.app.campaign.tutorial_done = True
+        self.app.campaign.save()
+
+    def leave(self):
+        self.conn.close()
         pygame.key.stop_text_input()
 
-    def end_chat(self, send):
-        value = ((self.chat or "") + self.chat_composing).strip()
-        if send and value:
-            self.conn.send({"t": "chat", "text": value[:60]})
-        self.chat, self.chat_composing = None, ""
-        pygame.key.stop_text_input()
-
+    # ------------------------------------------------------------ 조작
     def note(self, action):
         if self.tutorial:
             self.tutorial.note(action)
@@ -203,11 +118,10 @@ class Client:
         self.selected = uid
         self.note("select")
         if look:
-            self.renderer.scene.look_at(a["x"], a["y"])
+            self.renderer.look_at(*self.view.pos[uid][:2])
 
     def command(self, kind, **extra):
-        a = self.army(self.selected)
-        if not a:
+        if not self.army(self.selected):
             self.view.say("먼저 장수를 고르십시오.", GOLD, 3.0)
             return False
         self.conn.send({"t": kind, "a": self.selected, **extra})
@@ -222,7 +136,7 @@ class Client:
         elif kind == "button":
             self.act(value)
         elif kind == "minimap":
-            self.renderer.scene.look_at(*value)
+            self.renderer.look_at(*value)
             self.note("camera")
         elif kind == "army":
             if value["f"] == self.faction:
@@ -244,7 +158,14 @@ class Client:
         elif name == "stop":
             self.command("stop")
 
-    def game_event(self, e):
+    def end_chat(self, send):
+        value = ((self.chat or "") + self.chat_composing).strip()
+        if send and value:
+            self.conn.send({"t": "chat", "text": value[:60]})
+        self.chat, self.chat_composing = None, ""
+        pygame.key.stop_text_input()
+
+    def event(self, e):
         if e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
             self.drag = None
@@ -255,18 +176,15 @@ class Client:
                 self.drag = [e.pos, e.pos, False]
         elif e.type == pygame.MOUSEMOTION and self.drag:
             start, last, moved = self.drag
-            moved = moved or abs(e.pos[0] - start[0]) + abs(e.pos[1] - start[1]) > 6
+            moved = moved or abs(e.pos[0] - start[0]) + abs(e.pos[1] - start[1]) > 4
             if moved:
-                self.renderer.scene.pan(last[0] - e.pos[0], last[1] - e.pos[1])
+                self.renderer.pan(last[0] - e.pos[0], last[1] - e.pos[1])
                 self.note("camera")
             self.drag = [start, e.pos, moved]
         elif e.type == pygame.MOUSEBUTTONUP and e.button in (2, 3):
             if self.drag and not self.drag[2]:
                 self.selected = None                    # 우클릭: 선택 해제
             self.drag = None
-        elif e.type == pygame.MOUSEWHEEL:
-            self.renderer.scene.zoom(e.y)
-            self.note("camera")
         elif self.chat is not None:
             if e.type == pygame.TEXTINPUT:
                 self.chat = (self.chat + e.text)[:60]
@@ -283,11 +201,12 @@ class Client:
         elif e.type == pygame.KEYUP:
             self.held.discard(e.scancode)
         elif e.type == pygame.KEYDOWN:
-            self.key(e)
+            self.press(e)
 
-    def key(self, e):
+    def press(self, e):
         code = e.scancode
         self.held.add(code)
+        state = self.view.state
         if e.key in ENTER:
             self.chat = ""
             self.held.clear()
@@ -296,72 +215,175 @@ class Client:
             if self.selected:
                 self.selected = None
             elif time.time() < self.quit_armed:
-                self.leave()
+                self.finish(None, "퇴각")
             else:
                 self.quit_armed = time.time() + 2.0
-                self.view.say("Esc를 한 번 더 누르면 전장을 떠납니다.", GOLD, 2.0)
-        elif e.key == pygame.K_F12:
-            self.save_screenshot()
+                self.view.say("Esc를 한 번 더 누르면 퇴각합니다.", GOLD, 2.0)
         elif e.key == pygame.K_F1:
-            self.tutorial = Tutorial(self.faction, self.tutorial_path)
+            self.tutorial = self._new_tutorial()
         elif code == pygame.KSCAN_H:
             self.show_help = not self.show_help
         elif code == pygame.KSCAN_T:
             if self.tutorial and self.tutorial.active:
                 self.tutorial.skip()
-        elif code in NUMBER_KEYS and self.view.state:
+        elif code in NUMBER_KEYS and state:
             name = C.GENERALS[self.faction][NUMBER_KEYS[code]][0]
-            a = next((a for a in self.view.state["a"] if a["n"] == name and a["f"] == self.faction), None)
+            a = next((a for a in state["a"] if a["n"] == name and a["f"] == self.faction), None)
             if a:
                 self.select(a["id"], look=True)
         elif code == pygame.KSCAN_SPACE:
-            a = self.army(self.selected)
-            if a:
-                self.renderer.scene.look_at(a["x"], a["y"])
+            if self.army(self.selected):
+                self.renderer.look_at(*self.view.pos[self.selected][:2])
         elif code == pygame.KSCAN_R:
             self.act("recall")
         elif code == pygame.KSCAN_X:
             self.act("stop")
 
-    def save_screenshot(self):
-        os.makedirs("screenshots", exist_ok=True)
-        path = os.path.join("screenshots", time.strftime("shot_%Y%m%d_%H%M%S.png"))
-        pygame.image.save(self.screen, path)
-        self.view.say(f"화면을 저장했습니다: {path}", GOLD, 4.0)
+    # ------------------------------------------------------------ 진행
+    def finish(self, winner, reason):
+        """싸움을 끝내고 결과 화면으로. winner 가 None 이면 물러난 것."""
+        if self.app.pending:
+            return
+        won = winner == self.faction
+        self.app.campaign.finish(self.war_id, won, self.slain)
+        self.app.go("result", {"war": self.war_id, "won": won, "slain": list(self.slain),
+                               "fallen": list(self.dead), "reason": reason})
 
-    def game_frame(self, dt):
+    def update(self, dt):
+        super().update(dt)
         while not self.conn.inbox.empty():
             msg = self.conn.inbox.get()
             if msg.get("t") == "state":
                 self.view.apply(msg)
-        if self.conn.closed:
-            self.leave("서버와의 연결이 끊어졌습니다.")
+                self.dead, self.slain = msg["dead"], msg["slain"]
+                self.reason = next((e[2] for e in msg["ev"] if e[0] == "victory"), self.reason)
+        state = self.view.state
+        if self.conn.closed and not (state and state["winner"] is not None):
+            if not self.app.pending:
+                self.app.message = "서버와의 연결이 끊어졌습니다."
+                self.app.go("base")
             return
         self.view.update(dt)
-        state = self.view.state
         if not state:
             return
-        scene = self.renderer.scene
         if not self.framed:
-            home = next(c for c in C.CITIES if c[5] and c[4] == self.faction)
-            from .hexmap import center
-            x, y = center(home[2], home[3])
-            scene.distance = scene3d.ZOOM_START + 250
-            scene.look_at(x + (C.CENTER[0] - x) * 0.08, y + 150)          # 성문 앞의 장수들까지
+            home = next(c for c in state["c"] if c["hq"] and c["owner"] == self.faction)
+            self.renderer.look_at(home["x"] + 120, home["y"] - 20)
             self.framed = True
         if self.chat is None:
             moves = [PAN_KEYS[k] for k in self.held if k in PAN_KEYS]
             if moves:
                 sx, sy = sum(m[0] for m in moves), sum(m[1] for m in moves)
-                scene.pan(sx * PAN_SPEED * dt, sy * PAN_SPEED * dt)
+                self.renderer.pan(sx * PAN_SPEED * dt, sy * PAN_SPEED * dt)
                 self.note("camera")
         if self.selected and not self.army(self.selected):
             self.selected = None
-        if self.tutorial and state["winner"] is None:
+        if state["winner"] is not None:
+            self.ended += dt
+            if self.ended >= END_PAUSE:
+                self.finish(state["winner"], self.reason)
+        elif self.tutorial:
             self.tutorial.update(state, dt)
-        ui = {"selected": self.selected, "help": self.show_help,
+
+    def draw(self, surface):
+        if not self.view.state:
+            surface.fill((30, 20, 26))
+            return
+        ui = {"selected": self.selected, "help": self.show_help, "mouse": self.app.mouse,
               "chat": None if self.chat is None else self.chat + self.chat_composing}
-        self.renderer.draw(self.view, ui, self.tutorial)
+        self.renderer.draw(surface, self.view, ui, self.tutorial)
+
+
+class App:
+    """화면 흐름을 맡는다. 장면 사이는 어둡게 넘어간다."""
+
+    def __init__(self, screen, host, port, save_path=os.path.join("saves", "campaign.json")):
+        self.screen = screen
+        self.host, self.port = host, port
+        self.campaign = Campaign(save_path)
+        self.clock = 0.0
+        self.mouse = (-1, -1)
+        self.message = ""
+        self.running = True
+        self.fade = FADE            # 남은 밝아지는 시간
+        self.pending = None         # (장면 이름, 인자, 남은 어두워지는 시간)
+        self.scene = self._make("story" if self.campaign.faction is None else "base", None)
+
+    def _make(self, name, arg):
+        if name == "story":
+            return scenes.Story(self)
+        if name == "lord" or self.campaign.faction is None:
+            return scenes.LordSelect(self)
+        if name == "base":
+            return scenes.Base(self)
+        if name == "wars":
+            return scenes.WarSelect(self)
+        if name == "depart":
+            return scenes.Depart(self, arg)
+        if name == "result":
+            return scenes.Result(self, arg)
+        if name == "battle":
+            return Battle(self, *arg)
+        raise ValueError(name)
+
+    def go(self, name, arg=None):
+        if not self.pending:
+            self.pending = [name, arg, FADE]
+
+    def switch(self, name, arg=None):
+        """기다리지 않고 바로 장면을 바꾼다."""
+        self.scene.leave()
+        self.scene = self._make(name, arg)
+        self.pending = None
+        self.fade = FADE
+
+    def start_battle(self, war_id):
+        try:
+            conn = Connection(self.host, self.port, self.campaign.faction, war_id, self.campaign.record["slain"])
+        except (OSError, ValueError) as exc:
+            self.message = f"출진하지 못했습니다: {exc}"
+            self.go("base")
+            return
+        self.message = ""
+        self.go("battle", (war_id, conn))
+
+    def handle(self, e):
+        if e.type == pygame.QUIT:
+            self.running = False
+            return
+        if e.type == pygame.MOUSEMOTION:
+            self.mouse = e.pos
+        if e.type == pygame.KEYDOWN and e.key == pygame.K_F12:
+            self.save_screenshot()
+        if not self.pending:
+            self.scene.event(e)
+
+    def update(self, dt):
+        self.clock += dt
+        self.fade = max(0.0, self.fade - dt)
+        self.scene.update(dt)
+        if self.pending:
+            self.pending[2] -= dt
+            if self.pending[2] <= 0:
+                self.switch(self.pending[0], self.pending[1])
+
+    def draw(self):
+        self.scene.draw(self.screen)
+        dark = 0.0
+        if self.pending:
+            dark = 1 - self.pending[2] / FADE
+        elif self.fade > 0:
+            dark = self.fade / FADE
+        if dark > 0:
+            veil = pygame.Surface((W, H))
+            veil.fill((12, 8, 14))
+            veil.set_alpha(int(255 * min(1.0, dark)))
+            self.screen.blit(veil, (0, 0))
+
+    def save_screenshot(self):
+        os.makedirs("screenshots", exist_ok=True)
+        path = os.path.join("screenshots", time.strftime("shot_%Y%m%d_%H%M%S.png"))
+        pygame.image.save(scaled(self.screen, 2), path)
 
     def run(self):
         clock = pygame.time.Clock()
@@ -369,27 +391,24 @@ class Client:
         while self.running:
             dt = min(0.1, clock.tick(60) / 1000)
             for e in pygame.event.get():
-                if e.type == pygame.QUIT:
-                    self.running = False
-                elif self.scene == "title":
-                    self.title_event(e)
-                else:
-                    self.game_event(e)
-            if self.scene == "game":
-                self.game_frame(dt)
-            else:
-                self.draw_title()
+                self.handle(e)
+            self.update(dt)
+            self.draw()
             pygame.display.flip()
-        if self.conn:
-            self.conn.close()
+        self.scene.leave()
+
+
+def open_window():
+    """640x360 화면을 만들고 창에서는 정수배로 키워 보여 준다."""
+    return pygame.display.set_mode((W, H), pygame.SCALED | pygame.RESIZABLE)
 
 
 def run_client(host, port):
     os.environ.setdefault("SDL_IME_SHOW_UI", "1")
     pygame.init()
     pygame.display.set_caption("창천의 깃발")
-    screen = pygame.display.set_mode((render.W, render.H), pygame.SCALED | pygame.RESIZABLE)
+    screen = open_window()
     try:
-        Client(screen, host, port).run()
+        App(screen, host, port).run()
     finally:
         pygame.quit()

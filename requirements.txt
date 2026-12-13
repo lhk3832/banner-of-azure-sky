@@ -1,4 +1,1 @@
 pygame-ce>=2.5
-skia-python>=138
-numpy>=2
-panda3d>=1.10.16

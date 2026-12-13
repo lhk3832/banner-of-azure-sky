@@ -1,4 +1,7 @@
-"""asyncio 서버. 줄 단위 JSON 프로토콜. 한 나라에 군주(플레이어) 한 명."""
+"""asyncio 서버. 줄 단위 JSON 프로토콜.
+
+전쟁마다 전장이 하나씩 열린다. 같은 전쟁의 맞은편 나라를 고른 사람은 적 군주가 된다.
+"""
 
 import asyncio
 import json
@@ -20,79 +23,99 @@ def encode(msg):
     return (json.dumps(msg, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
+class Room:
+    def __init__(self, world):
+        self.world = world
+        self.clients = {}           # 나라 -> StreamWriter
+
+
 class GameServer:
     def __init__(self, host="127.0.0.1", port=C.PORT):
         self.host, self.port = host, port
-        self.world = World()
-        self.clients = {}           # 나라 -> StreamWriter
+        self.rooms = {}             # 전쟁 id -> Room
+        self.writers = set()
         self.stopping = False
 
+    def _enter(self, hello, writer):
+        """join 요청을 검사해 (방, 나라) 를 돌려준다. 거절하면 이유를 보내고 None."""
+        war_id, faction, gone = hello.get("war"), hello.get("faction"), hello.get("gone", [])
+        if hello.get("t") != "join" or not isinstance(war_id, str) or war_id not in C.WARS:
+            return None
+        if type(faction) is not int or faction not in C.FACTIONS or faction not in C.WARS[war_id]["sides"]:
+            return None
+        if not isinstance(gone, list) or len(gone) > 30 or not all(isinstance(n, str) for n in gone):
+            return None
+        room = self.rooms.get(war_id)
+        if room and room.clients and room.world.winner is None:
+            if faction not in room.world.sides or faction in room.clients:
+                writer.write(encode({"t": "error", "text": "그 전장에는 이미 다른 군주가 있습니다."}))
+                return None
+        else:
+            room = self.rooms[war_id] = Room(World(war_id, faction, set(gone)))
+        room.clients[faction] = writer
+        room.world.humans.add(faction)
+        return room, faction
+
     async def handle(self, reader, writer):
-        faction = None
+        room = faction = None
+        self.writers.add(writer)
         try:
-            hello = json.loads(await asyncio.wait_for(reader.readline(), 10))
-            wanted = hello.get("faction")
-            if hello.get("t") != "join" or type(wanted) is not int or wanted not in C.FACTIONS:
+            entered = self._enter(json.loads(await asyncio.wait_for(reader.readline(), 10)), writer)
+            if not entered:
                 return
-            if wanted in self.clients:
-                writer.write(encode({"t": "error", "text": "그 나라에는 이미 군주가 있습니다."}))
-                return
-            if not self.clients:                    # 첫 군주가 들어오면 새 판을 연다
-                self.world.new_round()
-                self.world.pop_events()
-            faction = wanted
-            self.clients[faction] = writer
-            self.world.humans.add(faction)
-            writer.write(encode({"t": "welcome", "faction": faction}))
-            self.world.announce(f"주공 {C.LORD_NAMES[faction]}께서 {C.FACTION_NAMES[faction]}의 깃발을 올렸다!", faction)
-            print(f"[서버] {C.LORD_NAMES[faction]} 접속")
+            room, faction = entered
+            writer.write(encode({"t": "welcome", "faction": faction, "war": room.world.war_id}))
+            room.world.announce(f"{C.FACTION_LORDS[faction]}, {C.WARS[room.world.war_id]['name']}에 출진!", faction)
+            print(f"[서버] {C.LORD_NAMES[faction]} -> {C.WARS[room.world.war_id]['name']}")
             while True:
                 line = await reader.readline()
                 if not line:
                     break
-                self.on_message(faction, json.loads(line))
+                self.on_message(room.world, faction, json.loads(line))
         except (ConnectionError, ValueError, AttributeError, TypeError, OverflowError,
                 RecursionError, asyncio.TimeoutError):
             pass                    # 끊기거나 잘못된 데이터를 보낸 접속은 닫는다
         finally:
-            if faction is not None and self.clients.get(faction) is writer:
-                del self.clients[faction]
-                self.world.humans.discard(faction)
+            if room is not None and room.clients.get(faction) is writer:
+                del room.clients[faction]
+                room.world.humans.discard(faction)
+                if not room.clients and self.rooms.get(room.world.war_id) is room:
+                    del self.rooms[room.world.war_id]
+            self.writers.discard(writer)
             writer.close()
 
-    def on_message(self, faction, msg):
+    def on_message(self, world, faction, msg):
         kind = msg.get("t")
-        w = self.world
         if kind == "chat":
             text = clean_text(msg.get("text", ""), 60)
             if text:
-                w.events.append(["chat", C.LORD_NAMES[faction], faction, text])
+                world.events.append(["chat", C.LORD_NAMES[faction], faction, text])
             return
         army = int(msg.get("a", 0))
         if kind == "move":
             x, y = float(msg.get("x", math.nan)), float(msg.get("y", math.nan))
             if math.isfinite(x) and math.isfinite(y):
-                w.order_move(faction, army, x, y)
+                world.order_move(faction, army, x, y)
         elif kind == "city":
-            w.order_city(faction, army, str(msg.get("v")))
+            world.order_city(faction, army, str(msg.get("v")))
         elif kind == "army":
-            w.order_army(faction, army, int(msg.get("v", 0)))
+            world.order_army(faction, army, int(msg.get("v", 0)))
         elif kind == "recall":
-            w.recall(faction, army)
+            world.recall(faction, army)
         elif kind == "stop":
-            w.stop(faction, army)
+            world.stop(faction, army)
 
     async def tick_loop(self):
         step = 1.0 / C.TICK_RATE
         next_time = time.monotonic()
         while not self.stopping:
-            if self.clients:                        # 아무도 없으면 시간이 흐르지 않는다
-                self.world.step(step)
-                events = self.world.pop_events()
-                for faction, writer in list(self.clients.items()):
+            for room in list(self.rooms.values()):
+                room.world.step(step)
+                events = room.world.pop_events()
+                for faction, writer in list(room.clients.items()):
                     if writer.is_closing() or writer.transport.get_write_buffer_size() > MAX_BACKLOG:
                         continue
-                    writer.write(encode(self.world.snapshot(faction, events)))
+                    writer.write(encode(room.world.snapshot(faction, events)))
             now = time.monotonic()
             next_time += step
             if next_time < now - 0.5:     # 컴퓨터가 잠깐 멈췄다면 따라잡지 않는다
@@ -109,7 +132,7 @@ class GameServer:
             await self.tick_loop()
         finally:
             server.close()
-            for writer in list(self.clients.values()):
+            for writer in list(self.writers):
                 writer.close()
 
 

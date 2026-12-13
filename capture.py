@@ -1,112 +1,121 @@
-"""창을 띄우지 않고 실제 게임 장면을 screenshots/ 에 저장한다.
+"""창을 띄우지 않고 실제 게임 장면을 screenshots/ 에 저장한다 (2배 크기).
 
-촉 군주까지 AI에게 맡겨 전쟁을 진행시키고, 게임과 같은 코드로 화면을 그린다.
+화면 흐름은 게임의 App 을 그대로 쓰고, 전투는 AI 끼리 진행시켜 그린다.
 """
 
 import json
 import os
+import tempfile
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 import pygame  # noqa: E402
 
 from warlord import config as C  # noqa: E402
-from warlord.client import Client  # noqa: E402
-from warlord.render import H, W, GameView, Renderer  # noqa: E402
+from warlord.client import App, open_window  # noqa: E402
+from warlord.pixel import scaled  # noqa: E402
+from warlord.render import GameView, Renderer  # noqa: E402
 from warlord.tutorial import Tutorial  # noqa: E402
 from warlord.world import World  # noqa: E402
 
 pygame.init()
-screen = pygame.display.set_mode((W, H))
+screen = open_window()
 os.makedirs("screenshots", exist_ok=True)
 
 
 def save(name):
-    pygame.image.save(screen, os.path.join("screenshots", name + ".png"))
+    pygame.image.save(scaled(screen, 2), os.path.join("screenshots", name + ".png"))
     print("저장:", name)
 
 
-title = Client(screen, "127.0.0.1", C.PORT, os.path.join("saves", "capture_tutorial.json"))
-title.draw_title()
-save("01_title")
-renderer = Renderer(screen)
+folder = tempfile.TemporaryDirectory()
+app = App(screen, "127.0.0.1", C.PORT, os.path.join(folder.name, "campaign.json"))
 
 
-def state_of(world, view):
-    state = json.loads(json.dumps(world.snapshot(C.SHU, world.pop_events())))
-    view.apply(state)
-    view.update(1 / C.TICK_RATE)
-    return state
+def scene(name, arg=None, seconds=1.0, shot=None):
+    app.switch(name, arg)
+    for _ in range(int(seconds * 20)):
+        app.update(0.05)
+    app.fade = 0
+    app.draw()
+    if shot:
+        save(shot)
 
 
-def shot(name, world, view, focus, selected=None, tutorial=None, distance=None):
-    renderer.scene.distance = distance or 1500
-    renderer.scene.look_at(*focus)
-    renderer.draw(view, {"selected": selected}, tutorial)
-    save(name)
+scene("story", seconds=4, shot="01_story")
+app.scene.page, app.scene.t = 1, 4.0
+app.draw()
+save("02_story_rebels")
+app.scene.page, app.scene.t = 2, 4.0
+app.draw()
+save("03_story_heroes")
+app.campaign.faction = C.SHU
+scene("lord", shot="04_lord")
+scene("base", shot="05_base")
+scene("wars", shot="06_wars")
+app.switch("depart", "hanzhong")
+app.scene.done = True                     # 서버에 붙지 않고 행군 장면만 그린다
+for _ in range(70):
+    app.update(0.05)
+app.fade = 0
+app.draw()
+save("07_depart")
 
 
-def general(world, name):
-    return next(a for a in world.armies.values() if a.name == name)
-
-
-def home_view(world):
+def battle(war_id, wanted, seed=3, tutorial=None, idle=False):
+    """AI 끼리 싸우게 하고 조건이 맞는 순간들을 저장한다."""
+    world, view, renderer = World(war_id, C.SHU, seed=seed), GameView(), Renderer(war_id)
+    if idle:
+        world.humans.add(C.SHU)           # 명령을 기다리는 모습
     home = world.capital(C.SHU)
-    return home.x + (C.CENTER[0] - home.x) * 0.08, home.y + 150
+    renderer.look_at(home.x + 120, home.y - 20)
+    pending = dict(wanted)
+    while pending and world.winner is None:
+        world.step()
+        state = json.loads(json.dumps(world.snapshot(C.SHU, world.pop_events())))
+        view.apply(state)
+        view.update(1 / C.TICK_RATE)
+        for name, ready in list(pending.items()):
+            found = ready(world)
+            if found:
+                spot, selected = found
+                if spot:
+                    renderer.look_at(*spot)
+                guide = None
+                if tutorial is not None:
+                    guide = Tutorial(C.SHU, C.WARS[war_id]["forts"][0])
+                    guide.index = tutorial
+                renderer.draw(screen, view, {"selected": selected}, guide)
+                save(name)
+                del pending[name]
+    for name in pending:
+        print("조건에 닿지 못한 장면:", name)
 
 
-# 튜토리얼 첫 화면
-world, view = World(seed=3), GameView()
-world.humans.add(C.SHU)
-for _ in range(20):
-    world.step()
-    state = state_of(world, view)
-shot("02_tutorial", world, view, home_view(world), tutorial=Tutorial(C.SHU), distance=1750)
+battle("hanzhong", {"08_battle_start": lambda w: w.clock > 1.0 and (None, None)}, tutorial=0, idle=True)
 
-# 장수들을 내보내는 화면
-target = world.cities["hanzhong"]
-for name in ("관우", "장비", "조운"):
-    world.order_city(C.SHU, general(world, name).id, target.id)
-world.order_city(C.SHU, general(world, "마초").id, "changsha")
-for _ in range(10 * C.TICK_RATE):
-    world.step()
-    state = state_of(world, view)
-mid = general(world, "관우")
-shot("03_march", world, view, (mid.x + 120, mid.y), selected=mid.id)
 
-# 이후는 AI 끼리의 전쟁에서 장면을 고른다
-world, view = World(seed=3), GameView()
-wanted = {"04_siege", "05_battle", "06_capital"}
-while wanted and world.winner is None:
-    world.step()
-    state = state_of(world, view)
-    fighting = [a for a in world.alive_armies() if a.fighting]
-    if "04_siege" in wanted:
-        for city in world.cities.values():
-            group = [a for a in fighting if a.fighting == (city.x, city.y)]
-            if len(group) >= 2 and city.garrison < city.max_garrison * 0.6:
-                mine = next((a.id for a in group if a.faction == C.SHU), None)
-                shot("04_siege", world, view, (city.x, city.y), selected=mine, distance=1150)
-                wanted.remove("04_siege")
-                break
-    if "05_battle" in wanted:
-        for unit in fighting:
-            near = [a for a in fighting if (a.x - unit.x) ** 2 + (a.y - unit.y) ** 2 < 220 ** 2]
-            if len(near) >= 4 and len({a.faction for a in near}) >= 2 and not world.home_city(unit):
-                shot("05_battle", world, view, (unit.x, unit.y), distance=950)
-                wanted.remove("05_battle")
-                break
-    if "06_capital" in wanted:
-        for faction in C.FACTIONS:
-            city = world.capital(faction)
-            group = [a for a in fighting if a.fighting == (city.x, city.y)]
-            if len(group) >= 2 and city.owner == faction and city.garrison < city.max_garrison * 0.7:
-                shot("06_capital", world, view, (city.x, city.y), distance=1300)
-                wanted.remove("06_capital")
-                break
-for name in sorted(wanted):
-    print("조건에 닿지 못한 장면:", name)
+def marching(w):
+    army = next((a for a in w.alive_armies(w.faction) if a.path), None)
+    return w.clock > 9 and army and ((army.x + 60, army.y - 40), army.id)
 
-while world.winner is None:
-    world.step()
-    state = state_of(world, view)
-shot("07_victory", world, view, (world.capital(world.winner).x, world.capital(world.winner).y))
+
+def clash(w):
+    for a in w.alive_armies():
+        near = [b for b in w.alive_armies() if abs(a.x - b.x) < 90 and abs(a.y - b.y) < 70]
+        if a.fighting and len({b.faction for b in near}) == 2 and len(near) >= 4:
+            return (a.x, a.y), None
+
+
+def siege(w):
+    for city in w.cities.values():
+        group = [a for a in w.alive_armies() if a.fighting == (city.x, city.y)]
+        if city.hq and len(group) >= 2 and city.garrison < city.max_garrison * 0.6:
+            return (city.x, city.y), None
+
+
+battle("hanzhong", {"09_march": marching, "10_clash": clash, "11_siege": siege})
+scene("result", {"war": "hanzhong", "won": True, "slain": ["하후연", "장료"], "fallen": ["황충"],
+                 "reason": "적의 본진을 차지"}, shot="12_victory")
+scene("result", {"war": "hanzhong", "won": False, "slain": ["서황"],
+                 "fallen": ["황충", "마초"], "reason": "아군의 장수가 모두 쓰러짐"}, shot="13_defeat")
+folder.cleanup()
