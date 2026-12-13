@@ -63,7 +63,7 @@ class Connection:
 PAN_KEYS = {pygame.KSCAN_W: (0, -1), pygame.KSCAN_UP: (0, -1), pygame.KSCAN_S: (0, 1),
             pygame.KSCAN_DOWN: (0, 1), pygame.KSCAN_A: (-1, 0), pygame.KSCAN_LEFT: (-1, 0),
             pygame.KSCAN_D: (1, 0), pygame.KSCAN_RIGHT: (1, 0)}
-NUMBER_KEYS = {pygame.KSCAN_1: 0, pygame.KSCAN_2: 1, pygame.KSCAN_3: 2, pygame.KSCAN_4: 3, pygame.KSCAN_5: 4}
+NUMBER_KEYS = {getattr(pygame, f"KSCAN_{n}"): n - 1 for n in range(1, 9)}
 ENTER = (pygame.K_RETURN, pygame.K_KP_ENTER)
 PAN_SPEED = 420.0
 END_PAUSE = 3.0
@@ -72,9 +72,9 @@ END_PAUSE = 3.0
 class Battle(scenes.Scene):
     """서버에 붙어 싸우는 화면."""
 
-    def __init__(self, app, war_id, conn):
+    def __init__(self, app, war_id, conn, replay=False):
         super().__init__(app)
-        self.war_id, self.conn = war_id, conn
+        self.war_id, self.conn, self.replay = war_id, conn, replay
         self.faction = app.campaign.faction
         self.renderer = Renderer(war_id)
         self.view = GameView()
@@ -245,8 +245,9 @@ class Battle(scenes.Scene):
         if self.app.pending:
             return
         won = winner == self.faction
-        self.app.campaign.finish(self.war_id, won, self.slain)
-        self.app.go("result", {"war": self.war_id, "won": won, "slain": list(self.slain),
+        if not self.replay:                     # 회상은 원정 기록을 바꾸지 않는다
+            self.app.campaign.finish(self.war_id, won, self.slain)
+        self.app.go("result", {"war": self.war_id, "won": won, "replay": self.replay, "slain": list(self.slain),
                                "fallen": list(self.dead), "reason": reason})
 
     def update(self, dt):
@@ -318,8 +319,10 @@ class App:
             return scenes.Base(self)
         if name == "wars":
             return scenes.WarSelect(self)
+        if name == "memory":
+            return scenes.Memory(self)
         if name == "depart":
-            return scenes.Depart(self, arg)
+            return scenes.Depart(self, *(arg if isinstance(arg, tuple) else (arg,)))
         if name == "result":
             return scenes.Result(self, arg)
         if name == "battle":
@@ -337,15 +340,16 @@ class App:
         self.pending = None
         self.fade = FADE
 
-    def start_battle(self, war_id):
+    def start_battle(self, war_id, replay=False):
+        gone = [] if replay else self.campaign.record["slain"]       # 회상에서는 그때 그대로
         try:
-            conn = Connection(self.host, self.port, self.campaign.faction, war_id, self.campaign.record["slain"])
+            conn = Connection(self.host, self.port, self.campaign.faction, war_id, gone)
         except (OSError, ValueError) as exc:
             self.message = f"출진하지 못했습니다: {exc}"
             self.go("base")
             return
         self.message = ""
-        self.go("battle", (war_id, conn))
+        self.go("battle", (war_id, conn, replay))
 
     def handle(self, e):
         if e.type == pygame.QUIT:

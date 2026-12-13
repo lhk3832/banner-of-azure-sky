@@ -58,7 +58,7 @@ def roster(war_id, faction, gone):
 class World:
     def __init__(self, war_id, faction, gone=(), seed=None):
         war = C.WARS[war_id]
-        assert faction in war["sides"] and faction != war.get("foe")
+        assert faction in war["sides"]
         if seed is not None:
             random.seed(seed)
         self.war_id, self.war = war_id, war
@@ -72,22 +72,23 @@ class World:
         self.think = 0.0
         self.winner = None
 
-        near, mid, far = war["forts"]
         specs = [("hq0", war["hq"][faction], C.HQ_CELLS[0], faction, True),
-                 ("hq1", war["hq"][self.foe], C.HQ_CELLS[1], self.foe, True),
-                 ("fa", near, C.FORT_CELLS[0], C.NEUTRAL, False),
-                 ("fm", mid, C.FORT_CELLS[1], C.NEUTRAL, False),
-                 ("fb", far, C.FORT_CELLS[2], self.foe, False)]
+                 ("hq1", war["hq"][self.foe], C.HQ_CELLS[1], self.foe, True)]
+        specs += [(ident, name, cell, self.foe if ident in C.FOE_FORTS else C.FREE, False)
+                  for ident, name, cell in zip(C.FORT_IDS, war["forts"], C.FORT_CELLS)]
         self.cities = {s[0]: City(*s) for s in specs}
-        self.food = [float(C.START_FOOD)] * 4
+        self.food = [float(C.START_FOOD)] * len(C.FACTION_NAMES)
         self.armies = {}
         uid = 1
         for side, generals in ((faction, C.GENERALS[faction]), (self.foe, roster(war_id, self.foe, gone))):
             home = self.capital(side)
             for i, spec in enumerate(generals):
-                col, row = self.map.nearest_passable(home.cell[0] + (i % 3 - 1) * 3, home.cell[1] + (i // 3) * 2 - 1)
+                col, row = self.map.nearest_passable(home.cell[0] + (i % 3 - 1) * 3, home.cell[1] + (i // 3) * 2 - 2)
                 x, y = tilemap.center(col, row)
-                self.armies[uid] = Army(uid, spec, side, x, y)
+                army = self.armies[uid] = Army(uid, spec, side, x, y)
+                if side == self.foe:
+                    army.max_troops = int(army.max_troops * war.get("weary", {}).get(side, 1.0))
+                    army.troops = float(army.max_troops)
                 uid += 1
 
     def capital(self, faction):
@@ -214,7 +215,7 @@ class World:
         for city in self.cities.values():
             if city.owner == army.faction or dist(army.x, army.y, city.x, city.y) > C.CITY_RANGE:
                 continue
-            if city.owner == C.NEUTRAL and self.foe != C.NEUTRAL and army.order != ("city", city.id):
+            if city.owner == C.FREE and army.order != ("city", city.id):
                 continue                       # 지나가는 길의 주인 없는 성은 건드리지 않는다
             army.fighting = (city.x, city.y)
             army.face = 1 if city.x >= army.x else -1
@@ -302,7 +303,7 @@ class World:
                 continue
             free.sort(key=lambda a: dist(a.x, a.y, city.x, city.y))
             for army in free[:len(foes) + 1]:
-                if city.hq or dist(army.x, army.y, city.x, city.y) < 420:
+                if city.hq or dist(army.x, army.y, city.x, city.y) < 640:
                     self._send(army, city)
                     free.remove(army)
         if not free:
@@ -318,15 +319,15 @@ class World:
                 target = min(forts, key=lambda c: dist(c.x, c.y, home.x, home.y))
             else:
                 target = self.capital(self.rival(faction))
-            if len(free) >= min(3, len(armies)):
+            if len(free) >= min(5, len(armies)):
                 for army in free:
                     self._send(army, target)
             return
         # 3. 때를 기다리는 동안 가까운 성을 넓힌다
         home = self.capital(faction)
-        reachable = [c for c in forts if dist(c.x, c.y, home.x, home.y) < 620]
+        reachable = [c for c in forts if dist(c.x, c.y, home.x, home.y) < 1000]
         for index, army in enumerate(free):
-            if reachable and index < 2:
+            if reachable and index < 3:
                 self._send(army, min(reachable, key=lambda c: dist(c.x, c.y, army.x, army.y)))
             elif not self.home_city(army) and not army.order:
                 self.recall(faction, army.id)

@@ -52,6 +52,10 @@ app.campaign.faction = C.SHU
 scene("lord", shot="04_lord")
 scene("base", shot="05_base")
 scene("wars", shot="06_wars")
+app.campaign.record["cleared"] = ["yellow", "bowang", "xinye", "changban", "chibi"]
+scene("memory", shot="14_memory")
+scene("wars", shot="15_side_story")
+app.campaign.record["cleared"] = []
 app.switch("depart", "hanzhong")
 app.scene.done = True                     # 서버에 붙지 않고 행군 장면만 그린다
 for _ in range(70):

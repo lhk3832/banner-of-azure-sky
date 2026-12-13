@@ -10,7 +10,7 @@ import zlib
 
 from . import config as C
 
-PLAIN, FOREST, MOUNTAIN, WATER, BRIDGE, ROAD = range(6)
+PLAIN, FOREST, MOUNTAIN, WATER, BRIDGE, ROAD, FARM, VILLAGE = range(8)
 CITY_CELLS = C.HQ_CELLS + C.FORT_CELLS
 _cache = {}
 
@@ -45,36 +45,62 @@ class TileMap:
                 if math.hypot(dx, dy) <= radius - rng.random() * 0.9:
                     self._put(col + dx, row + dy, kind)
 
+    def _ridge(self, rng, kind, length):
+        """산줄기나 긴 숲띠."""
+        col, row = rng.randrange(C.COLS), rng.randrange(C.ROWS)
+        angle = rng.random() * math.tau
+        for _ in range(length):
+            self._blob(rng, kind, int(col), int(row), rng.randint(1, 2))
+            angle += rng.uniform(-0.6, 0.6)
+            col += math.cos(angle) * 2
+            row += math.sin(angle) * 2
+
     def _build(self, rng):
-        forests, mountains = {"plain": (7, 3), "forest": (26, 3), "mountain": (9, 16), "river": (9, 3)}[self.theme]
-        for kind, count in ((FOREST, forests), (MOUNTAIN, mountains)):
+        # 숲 덩어리, 산 덩어리, 산줄기, 호수, 논밭, 마을
+        forests, hills, ridges, lakes, farms, villages = {
+            "plain": (14, 4, 1, 2, 12, 7), "autumn": (18, 6, 2, 1, 9, 5), "steppe": (5, 7, 4, 1, 2, 3),
+            "forest": (46, 5, 2, 2, 4, 4), "mountain": (16, 22, 7, 1, 3, 3), "river": (16, 4, 1, 3, 8, 6),
+            "lake": (18, 4, 1, 9, 7, 5)}[self.theme]
+        for kind, count in ((FOREST, forests), (MOUNTAIN, hills)):
             for _ in range(count):
                 self._blob(rng, kind, rng.randrange(C.COLS), rng.randrange(C.ROWS), rng.randint(2, 3))
+        for _ in range(ridges):
+            self._ridge(rng, MOUNTAIN, rng.randint(5, 9))
+        for _ in range(lakes):
+            self._blob(rng, WATER, rng.randrange(C.COLS), rng.randrange(C.ROWS), rng.randint(2, 4))
         if self.theme == "river":                     # 왼쪽 위에서 오른쪽 아래로 흐르는 강
             for i in range(C.COLS):
-                mid = (i + 0.5) * C.ROWS / C.COLS + math.sin((i - C.COLS / 2) / 6) * 3
+                mid = (i + 0.5) * C.ROWS / C.COLS + math.sin((i - C.COLS / 2) / 7) * 5
                 for row in range(int(mid - 3), int(mid + 3)):
                     self._put(i, row, WATER)
+        for kind, count in ((FARM, farms), (VILLAGE, villages)):
+            for _ in range(count):
+                col, row = rng.randrange(4, C.COLS - 4), rng.randrange(4, C.ROWS - 4)
+                for dx in range(rng.randint(3, 5) if kind == FARM else 3):
+                    for dy in range(rng.randint(2, 4) if kind == FARM else 2):
+                        if self.grid[row + dy][col + dx] in (PLAIN, FOREST):
+                            self._put(col + dx, row + dy, kind)
         for index, (col, row) in enumerate(CITY_CELLS):
             radius = 6 if index < 2 else 4
             for dy in range(-radius, radius + 1):
                 for dx in range(-radius, radius + 2):
                     if math.hypot(dx, dy) <= radius + 0.5:
                         self._put(col + dx, row + dy, PLAIN)
-        home, foe = C.HQ_CELLS
-        near, mid, far = C.FORT_CELLS
-        for a, b in ((home, near), (near, mid), (home, mid), (mid, far), (far, foe), (mid, foe), (home, (44, 40)),
-                     ((44, 40), far)):
-            self._road(a, b)
+        home = C.HQ_CELLS[0]
+        fort = dict(zip(C.FORT_IDS, C.FORT_CELLS))
+        for a, b in ((home, fort["fa"]), (home, fort["fc"]), (fort["fa"], fort["fd"]), (fort["fa"], fort["fm"]),
+                     (fort["fc"], fort["fm"]), (fort["fd"], fort["fg"])):
+            self._road(a, b, rng.uniform(-7, 7), rng.uniform(-3.5, 3.5))   # 전쟁마다 길의 굽이가 다르다
 
-    def _road(self, a, b):
+    def _road(self, a, b, curve, wobble):
         """성과 성을 잇는 길. 산은 뚫고 강에는 다리를 놓아 언제나 지나갈 수 있다."""
         steps = max(abs(b[0] - a[0]), abs(b[1] - a[1])) * 2
         for i in range(steps + 1):
             t = i / steps
-            bend = math.sin(t * math.pi) * 2.5
-            col = round(a[0] + (b[0] - a[0]) * t)
-            row = round(a[1] + (b[1] - a[1]) * t + bend)
+            bend = math.sin(t * math.pi) * curve + math.sin(t * math.tau) * wobble
+            steep = abs(b[1] - a[1]) > abs(b[0] - a[0])      # 길에 가로지르는 방향으로 굽힌다
+            col = max(0, min(C.COLS - 2, round(a[0] + (b[0] - a[0]) * t + (bend if steep else 0))))
+            row = max(0, min(C.ROWS - 2, round(a[1] + (b[1] - a[1]) * t + (0 if steep else bend))))
             for c, r in ((col, row), (col + 1, row), (col, row + 1)):
                 if 0 <= c < C.COLS and 0 <= r < C.ROWS:
                     kind = self.grid[r][c]
@@ -82,6 +108,10 @@ class TileMap:
 
     def terrain(self, col, row):
         return self.grid[row][col]
+
+    def map_dry(self, col, row):
+        """지도 안의 뭍인가."""
+        return 0 <= col < C.COLS and 0 <= row < C.ROWS and self.grid[row][col] not in (WATER, BRIDGE)
 
     def passable(self, col, row):
         return 0 <= col < C.COLS and 0 <= row < C.ROWS and self.grid[row][col] not in (MOUNTAIN, WATER)

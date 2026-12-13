@@ -2,6 +2,7 @@
 
 import math
 import random
+import zlib
 
 import pygame
 
@@ -67,9 +68,10 @@ class GameView:
                 continue
             city = min(self.state["c"], key=lambda c: math.dist((a["x"], a["y"]), (c["x"], c["y"])))
             i = count[city["id"]] = count.get(city["id"], -1) + 1
-            row, col = divmod(i, 3)
+            row, col = divmod(i, 4)
             below = (48 if city["hq"] else 31) + 24
-            spots[a["id"]] = (city["x"] + (col - 1) * 52 + row * 26 + (34 if city["hq"] else 0), city["y"] + below + row * 30)
+            spots[a["id"]] = (city["x"] + (col - 1.5) * 48 + row * 22 + (34 if city["hq"] else 0),
+                              city["y"] + below + row * 30)
         return spots
 
     def update(self, dt):
@@ -92,71 +94,134 @@ class GameView:
                 self.banner = None
 
 
+GROUNDS = {"plain": (132, 158, 78), "autumn": (164, 142, 74), "steppe": (172, 154, 104), "forest": (104, 140, 70),
+           "mountain": (146, 144, 92), "river": (120, 156, 86), "lake": (112, 156, 104)}
+
+
 def paint_map(war_id):
     """전장 바닥 전체를 한 장으로 그린다. (그림, 물 칸 목록)"""
     tiles = tilemap.load(war_id)
     theme = tiles.theme
     image = pygame.Surface((C.MAP_W, C.MAP_H))
-    rng = random.Random(len(war_id) * 97 + 5)
-    ground = {"plain": (132, 158, 78), "forest": (104, 140, 70), "mountain": (146, 144, 92),
-              "river": (120, 156, 86)}[theme]
+    rng = random.Random(zlib.crc32(war_id.encode()) + 5)
+    ground = GROUNDS[theme]
+    size = C.TILE
     image.fill(ground)
-    for _ in range(900):                                     # 얼룩
-        x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
-        pygame.draw.ellipse(image, shade(ground, rng.choice((0.93, 1.07))), (x, y, rng.randint(14, 46), rng.randint(8, 20)))
-    for _ in range(5200):                                    # 풀포기
-        x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
-        color = shade(ground, rng.choice((0.78, 1.22)))
+
+    def spot(margin=0):
+        return rng.randrange(margin, C.MAP_W - margin), rng.randrange(margin, C.MAP_H - margin)
+
+    zones = [shade(ground, 0.9), shade(ground, 1.1), (ground[0] + 18, ground[1] + 2, ground[2] - 14),
+             (ground[0] - 14, ground[1] + 8, ground[2] + 6)]
+    for _ in range(90):                                      # 넓게 번지는 땅 빛깔
+        x, y = spot()
+        color = rng.choice(zones)
+        for _ in range(9):
+            w, h = rng.randint(40, 110), rng.randint(20, 54)
+            pygame.draw.ellipse(image, color, (x + rng.randint(-70, 70), y + rng.randint(-40, 40), w, h))
+    for _ in range(1800):                                    # 얼룩
+        x, y = spot()
+        base = image.get_at((x, y))[:3]
+        pygame.draw.ellipse(image, shade(base, rng.choice((0.92, 1.08))), (x, y, rng.randint(10, 30), rng.randint(5, 14)))
+    for _ in range(12000):                                   # 풀포기
+        x, y = spot()
+        color = shade(image.get_at((x, y))[:3], rng.choice((0.76, 1.24)))
         pygame.draw.line(image, color, (x, y), (x, y - 2))
         pygame.draw.line(image, color, (x + 2, y), (x + 3, y - 2))
-    for _ in range(260):                                     # 들꽃
-        x, y = rng.randrange(C.MAP_W), rng.randrange(C.MAP_H)
-        image.set_at((x, y), rng.choice([(244, 232, 150), (240, 240, 230), (236, 150, 140)]))
+    petals = [(244, 232, 150), (240, 240, 230), (236, 150, 140), (176, 156, 232)]
+    for _ in range(130):                                     # 들꽃 무리
+        x, y = spot(10)
+        color = rng.choice(petals)
+        for _ in range(rng.randint(3, 9)):
+            px, py = x + rng.randint(-9, 9), y + rng.randint(-6, 6)
+            pygame.draw.rect(image, color, (px, py, 2, 2))
+            pygame.draw.line(image, (70, 110, 56), (px, py + 2), (px, py + 3))
 
     water = []
-    size = C.TILE
-    for row in range(C.ROWS):
-        for col in range(C.COLS):
-            kind = tiles.terrain(col, row)
-            x, y = col * size, row * size
-            if kind in (tilemap.WATER, tilemap.BRIDGE):
-                water.append((x, y))
-                pygame.draw.rect(image, (66, 122, 156), (x, y, size, size))
-                for dx, dy, side in ((0, -1, (x, y, size, 3)), (0, 1, (x, y + size - 3, size, 3)),
-                                     (-1, 0, (x, y, 3, size)), (1, 0, (x + size - 3, y, 3, size))):
-                    c, r = col + dx, row + dy
-                    if 0 <= c < C.COLS and 0 <= r < C.ROWS and tiles.terrain(c, r) not in (tilemap.WATER, tilemap.BRIDGE):
-                        pygame.draw.rect(image, (196, 178, 128), side)
-            elif kind == tilemap.FOREST:
-                pygame.draw.rect(image, shade(ground, 0.82), (x, y, size, size))
-    road = [(c * size + size // 2 + rng.randint(-2, 2), r * size + size // 2 + rng.randint(-2, 2))
-            for r in range(C.ROWS) for c in range(C.COLS) if tiles.terrain(c, r) == tilemap.ROAD]
+    wet = (tilemap.WATER, tilemap.BRIDGE)
+    cells = [(col, row, tiles.terrain(col, row)) for row in range(C.ROWS) for col in range(C.COLS)]
+    for col, row, kind in cells:
+        x, y = col * size, row * size
+        if kind in wet:
+            water.append((x, y))
+            pygame.draw.rect(image, (66, 122, 156), (x, y, size, size))
+            for dx, dy, side in ((0, -1, (x, y, size, 3)), (0, 1, (x, y + size - 3, size, 3)),
+                                 (-1, 0, (x, y, 3, size)), (1, 0, (x + size - 3, y, 3, size))):
+                c, rr = col + dx, row + dy
+                if 0 <= c < C.COLS and 0 <= rr < C.ROWS and tiles.terrain(c, rr) not in wet:
+                    pygame.draw.rect(image, (196, 178, 128), side)
+        elif kind == tilemap.FOREST:
+            pygame.draw.rect(image, shade(ground, 0.82), (x, y, size, size))
+        elif kind == tilemap.FARM:                           # 논밭: 이랑
+            crop = [(186, 160, 78), (116, 158, 66), (146, 112, 72)][(col // 4 + row // 3) % 3]
+            pygame.draw.rect(image, crop, (x, y, size, size))
+            for i in range(1, size, 4):
+                pygame.draw.line(image, shade(crop, 0.74), (x, y + i), (x + size - 1, y + i))
+                for px in range(x + 1, x + size, 5):
+                    image.set_at((px, y + i + 1), shade(crop, 1.36))
+            pygame.draw.rect(image, (128, 102, 68), (x, y, size, size), 1)
+    road = [(c * size + size // 2 + rng.randint(-2, 2), rr * size + size // 2 + rng.randint(-2, 2))
+            for c, rr, kind in cells if kind == tilemap.ROAD]
     for radius, color in ((13, shade((188, 162, 112), 0.86)), (11, (188, 162, 112))):
-        for spot in road:
-            pygame.draw.circle(image, color, spot, radius)
+        for point in road:
+            pygame.draw.circle(image, color, point, radius)
     for x, y in road:
         for _ in range(4):
             px, py = x + rng.randint(-7, 7), y + rng.randint(-7, 7)
             pygame.draw.rect(image, rng.choice([(166, 140, 96), (208, 184, 134), (146, 130, 100)]), (px, py, 2, 1))
-    for row in range(C.ROWS):
-        for col in range(C.COLS):
-            if tiles.terrain(col, row) == tilemap.BRIDGE:
-                x, y = col * size, row * size
-                for i in range(0, size, 4):
-                    pygame.draw.rect(image, (166, 122, 80) if i % 8 else (146, 104, 68), (x + i, y, 4, size))
-                pygame.draw.line(image, (96, 62, 44), (x, y), (x + size - 1, y))
-                pygame.draw.line(image, (96, 62, 44), (x, y + size - 1), (x + size - 1, y + size - 1))
-    for row in range(C.ROWS):                                # 나무와 산은 위에서 아래 순서로
-        for col in range(C.COLS):
-            kind = tiles.terrain(col, row)
-            x, y = col * size, row * size
-            if kind == tilemap.FOREST:
-                for dx, dy in ((-2, -10), (6, -4)):
-                    image.blit(art.tree(rng.randrange(6)), (x + dx + rng.randint(-2, 2), y + dy + rng.randint(-2, 2)))
-            elif kind == tilemap.MOUNTAIN:
-                image.blit(art.mountain(rng.randrange(3)), (x - 10 + rng.randint(-3, 3), y - 14 + rng.randint(-3, 3)))
-            elif kind == tilemap.PLAIN and rng.random() < 0.012:
-                image.blit(art.tree(rng.randrange(6)), (x, y - 6))
+    for col, row, kind in cells:
+        x, y = col * size, row * size
+        if kind == tilemap.BRIDGE:
+            for i in range(0, size, 4):
+                pygame.draw.rect(image, (166, 122, 80) if i % 8 else (146, 104, 68), (x + i, y, 4, size))
+            pygame.draw.line(image, (96, 62, 44), (x, y), (x + size - 1, y))
+            pygame.draw.line(image, (96, 62, 44), (x, y + size - 1), (x + size - 1, y + size - 1))
+
+    def open_ground(x, y):
+        col, row = tilemap.cell_at(x, y)
+        return tiles.terrain(col, row) == tilemap.PLAIN and all(
+            math.dist((col, row), cell) > 5 for cell in tilemap.CITY_CELLS)
+
+    for _ in range(420):                                     # 바위와 덤불
+        x, y = spot(8)
+        if not open_ground(x, y):
+            continue
+        if rng.random() < (0.6 if theme in ("steppe", "mountain") else 0.25):
+            w = rng.randint(5, 10)
+            pygame.draw.ellipse(image, (70, 62, 60), (x - 1, y - 1, w + 2, w * 2 // 3 + 2))
+            pygame.draw.ellipse(image, (150, 142, 134), (x, y, w, w * 2 // 3))
+            pygame.draw.line(image, (196, 190, 180), (x + 2, y + 1), (x + w // 2, y + 1))
+        else:
+            leaf = (176, 112, 52) if theme == "autumn" else (78, 122, 58)
+            pygame.draw.ellipse(image, shade(leaf, 0.5), (x - 1, y + 2, 14, 6))
+            for dx, dy in ((0, 1), (4, -2), (8, 1)):
+                pygame.draw.circle(image, shade(leaf, 1.0 + dy * 0.06), (x + dx + 2, y + dy + 2), 3)
+    for x, y in water:                                       # 물가의 갈대
+        if rng.random() < 0.3:
+            col, row = x // size, y // size
+            if any(tiles.map_dry(col + dx, row + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                for i in range(4):
+                    px = x + 2 + i * 3 + rng.randint(-1, 1)
+                    pygame.draw.line(image, (150, 160, 80), (px, y + 12), (px + rng.randint(-1, 2), y + 3))
+                    image.set_at((px, y + 3), (120, 84, 52))
+    for col, row, kind in cells:                             # 나무·산·집은 위에서 아래 순서로
+        x, y = col * size, row * size
+        if kind == tilemap.FOREST:
+            for dx, dy in ((-2, -10), (6, -4)):
+                tree = art.autumn_tree(rng.randrange(6)) if theme == "autumn" else art.tree(rng.randrange(6))
+                image.blit(tree, (x + dx + rng.randint(-2, 2), y + dy + rng.randint(-2, 2)))
+        elif kind == tilemap.MOUNTAIN:
+            image.blit(art.mountain(rng.randrange(3)), (x - 10 + rng.randint(-3, 3), y - 14 + rng.randint(-3, 3)))
+        elif kind == tilemap.VILLAGE:
+            if (col + row * 2) % 3 == 0:
+                art.house(image, x + 8, y + 14, rng.choice((14, 18)),
+                          rng.choice([(150, 86, 62), (108, 100, 112), (178, 146, 80)]))
+            elif rng.random() < 0.25:
+                pygame.draw.ellipse(image, (120, 92, 60), (x + 3, y + 6, 10, 7))
+                pygame.draw.ellipse(image, (214, 180, 96), (x + 4, y + 3, 8, 8))
+        elif kind == tilemap.PLAIN and rng.random() < 0.012:
+            tree = art.autumn_tree(rng.randrange(6)) if theme == "autumn" else art.tree(rng.randrange(6))
+            image.blit(tree, (x, y - 6))
     return image, water
 
 
@@ -289,7 +354,7 @@ class Renderer:
                 self._edge_arrow(surface, sx, sy, clock)
             return
         owner = city["owner"]
-        label = f"{C.FACTION_HANJA[owner] if owner != C.NEUTRAL else '黃'} {city['name']}"
+        label = f"{C.FACTION_HANJA[owner]} {city['name']}".strip()
         box = pygame.Rect(0, 0, width(label) + 12, 17)
         box.midtop = (sx, top)
         pygame.draw.rect(surface, INK, box.inflate(2, 2))
@@ -525,10 +590,10 @@ class Renderer:
         text(surface, f"{tutorial.index + 1}/{len(STEPS)}  T 건너뛰기", (area.right, area.bottom + 2), CREAM,
              anchor="topright")
         if tutorial.step[0] == "select" and int(view.clock * 3) % 2:
-            pygame.draw.rect(surface, GOLD, (W - ROSTER_W - 4, TOP + 1, ROSTER_W + 4, 33 * 5 + 2), 2)
+            pygame.draw.rect(surface, GOLD, (W - ROSTER_W - 4, TOP + 1, ROSTER_W + 4, 33 * len(C.GENERALS[me]) + 2), 2)
 
     def _help(self, surface):
-        lines = ["장수 선택 : 클릭 / 1~5", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭", "R 귀환   X 정지",
+        lines = ["장수 선택 : 클릭 / 1~8", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭", "R 귀환   X 정지",
                  "Space : 선택한 장수 보기", "WASD·방향키·우클릭 끌기 : 화면", "창병 > 기병 > 궁병 > 창병",
                  "Enter 채팅   F12 화면 저장", "F1 가르침   H 닫기", "Esc 두 번 : 퇴각"]
         box = pygame.Rect(6, TOP + 6, 196, 30 + len(lines) * 15)

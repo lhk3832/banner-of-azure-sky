@@ -14,8 +14,6 @@ GAMES = int(sys.argv[1]) if len(sys.argv) > 1 else 10
 for war_id, war in C.WARS.items():
     row = []
     for faction in war["sides"]:
-        if faction == war.get("foe"):
-            continue
         wins, seconds, fallen, slain = 0, 0.0, 0, 0
         for seed in range(GAMES):
             world = World(war_id, faction, seed=seed)
@@ -28,4 +26,4 @@ for war_id, war in C.WARS.items():
             slain += sum(not a.alive for a in world.armies.values() if a.faction != faction)
         row.append(f"{C.LORD_NAMES[faction]} {wins}/{GAMES} ({seconds / GAMES:.0f}초, "
                    f"아군 {fallen / GAMES:.1f} 적 {slain / GAMES:.1f} 전사)")
-    print(f"{war['name']} {'★' * war['level']}: " + " · ".join(row))
+    print(f"{war['name']} {'★' * war.get('stars', war['level'])}: " + " · ".join(row))

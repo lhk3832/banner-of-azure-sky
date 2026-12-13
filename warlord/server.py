@@ -43,7 +43,7 @@ class GameServer:
             return None
         if type(faction) is not int or faction not in C.FACTIONS or faction not in C.WARS[war_id]["sides"]:
             return None
-        if not isinstance(gone, list) or len(gone) > 30 or not all(isinstance(n, str) for n in gone):
+        if not isinstance(gone, list) or len(gone) > 80 or not all(isinstance(n, str) for n in gone):
             return None
         room = self.rooms.get(war_id)
         if room and room.clients and room.world.winner is None:

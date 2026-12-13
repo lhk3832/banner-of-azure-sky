@@ -25,7 +25,7 @@ class Campaign:
                 record = data.get("records", {}).get(str(faction), {})
                 self.records[faction] = {
                     "cleared": [w for w in record.get("cleared", []) if w in C.WARS],
-                    "slain": [str(n) for n in record.get("slain", [])][:30]}
+                    "slain": [str(n) for n in record.get("slain", [])][:80]}
         except (OSError, ValueError, AttributeError, TypeError, KeyError):
             pass                        # 기록이 깨졌으면 처음부터
 
@@ -53,6 +53,14 @@ class Campaign:
     def next_war(self):
         """아직 이기지 못한 가장 이른 전쟁. 모두 이겼으면 None."""
         return next((w for w in C.wars_for(self.faction) if w not in self.record["cleared"]), None)
+
+    def cleared_wars(self):
+        """이겨 본 전쟁. 회상에서 다시 싸울 수 있다."""
+        return [w for w in C.wars_for(self.faction) if w in self.record["cleared"]]
+
+    def story_done(self):
+        """본편(적벽까지)을 마쳤는가. 마치면 외전이 지도에 나타난다."""
+        return all(C.WARS[w].get("extra") or w in self.record["cleared"] for w in C.wars_for(self.faction))
 
     def finish(self, war_id, won, slain):
         """한 판의 결과를 남긴다. 쓰러진 적장은 져도 돌아오지 않는다."""

@@ -21,6 +21,9 @@ from warlord.tutorial import PRAISE_SECONDS, STEPS, Tutorial  # noqa: E402
 from warlord.world import World  # noqa: E402
 
 
+BEFORE_HANZHONG = ["yellow", "bowang", "xinye", "changban", "chibi"]
+
+
 def quiet_world(war="hanzhong", faction=C.SHU):
     """AI 군주가 끼어들지 않는 세계."""
     world = World(war, faction, seed=1)
@@ -68,20 +71,23 @@ class MapTest(unittest.TestCase):
 class WarTest(unittest.TestCase):
     def test_every_lord_has_wars_to_choose(self):
         for faction in C.FACTIONS:
-            self.assertGreaterEqual(len(C.wars_for(faction)), 4)
+            self.assertGreaterEqual(len(C.wars_for(faction)), 8)
         for war_id, war in C.WARS.items():
+            self.assertEqual(len(war["forts"]), len(C.FORT_CELLS))
             for faction in war["sides"]:
-                if faction != war.get("foe"):
-                    world = World(war_id, faction, seed=1)
-                    self.assertEqual(len(world.alive_armies(faction)), 5)
-                    self.assertGreaterEqual(len(world.alive_armies(world.foe)), C.MIN_DEFENDERS)
+                world = World(war_id, faction, seed=1)
+                self.assertEqual(len(world.cities), 9)
+                self.assertEqual(len(world.alive_armies(faction)), 8)
+                self.assertGreaterEqual(len(world.alive_armies(world.foe)), C.MIN_DEFENDERS)
+                for unit in world.armies.values():
+                    self.assertTrue(world.map.passable(*unit.cell), (war_id, unit.name))
             for faction, names in war["foes"].items():
                 self.assertTrue(set(names) <= {g[0] for g in C.GENERALS[faction]}, war_id)
 
     def test_fallen_enemy_generals_stay_dead(self):
         world = World("hanzhong", C.SHU, gone={"하후연", "장료"})
         names = [a.name for a in world.alive_armies(C.WEI)]
-        self.assertEqual(sorted(names), ["서황", "하후돈", "허저"])
+        self.assertEqual(sorted(names), ["서황", "우금", "조인", "하후돈", "허저"])
         everyone = {g[0] for g in C.GENERALS[C.WEI]}
         world = World("hanzhong", C.SHU, gone=everyone)
         self.assertEqual([a.name for a in world.alive_armies(C.WEI)], [d[0] for d in C.DEPUTIES])
@@ -90,7 +96,7 @@ class WarTest(unittest.TestCase):
         world = World("hanzhong", C.SHU, seed=1)
         mine, theirs = army(world, "관우"), army(world, "하후돈")
         theirs.power, theirs.troops = mine.power, mine.troops
-        self.assertGreater(world._attack_power(theirs), world._attack_power(mine) * 1.25)
+        self.assertGreater(world._attack_power(theirs), world._attack_power(mine) * 1.1)
         for unit in (mine, theirs):
             place(unit, 200, 200)
         before = mine.troops, theirs.troops
@@ -123,7 +129,7 @@ class WarTest(unittest.TestCase):
         zhao = army(world, "조운")
         goal = tilemap.center(*world.map.nearest_passable(*tilemap.cell_at(zhao.x + 160, zhao.y - 64)))
         self.assertTrue(world.order_move(C.SHU, zhao.id, *goal))
-        run(world, 30)
+        run(world, 60)
         self.assertLess(math.hypot(zhao.x - goal[0], zhao.y - goal[1]), 20)
         self.assertIsNone(zhao.order)
 
@@ -133,12 +139,12 @@ class WarTest(unittest.TestCase):
             unit.alive = False
         for unit in world.alive_armies(C.SHU):
             self.assertTrue(world.order_city(C.SHU, unit.id, "fa"))
-        run(world, 90)
+        run(world, 200)
         self.assertEqual(world.cities["fa"].owner, C.SHU)
         self.assertIsNone(world.winner)
         for unit in world.alive_armies(C.SHU):
             world.order_city(C.SHU, unit.id, "hq1")
-        run(world, 250)
+        run(world, 600)
         self.assertEqual(world.winner, C.SHU)
         clock = world.clock
         run(world, 5)
@@ -219,6 +225,20 @@ class UnlockTest(unittest.TestCase):
                 campaign.finish(war_id, True, [])
             self.assertIsNone(campaign.next_war())
             self.assertEqual(campaign.unlocked(), wars)
+
+    def test_story_ends_at_chibi_then_side_stories_open(self):
+        campaign = Campaign()
+        for faction in C.FACTIONS:
+            campaign.faction = faction
+            main = [w for w in C.wars_for(faction) if not C.WARS[w].get("extra")]
+            self.assertEqual((main[0], main[-1]), ("yellow", C.FINAL_WAR))
+            self.assertEqual(C.wars_for(faction)[:len(main)], main)
+            for war_id in main:
+                self.assertFalse(campaign.story_done())
+                campaign.finish(war_id, True, [])
+            self.assertTrue(campaign.story_done())
+            self.assertFalse(campaign.unified())
+        self.assertEqual(C.wars_for(C.SHU)[1], "bowang")
 
     def test_already_cleared_wars_stay_open(self):
         campaign = Campaign()
@@ -352,7 +372,7 @@ class FlowTest(unittest.TestCase):
 
     def to_battle(self):
         app = self.app
-        app.campaign.records[C.SHU]["cleared"] = ["yellow", "bowang"]    # 한중까지 열어 둔다
+        app.campaign.records[C.SHU]["cleared"] = list(BEFORE_HANZHONG)    # 한중을 열어 둔다
         click(app, (scenes.Story.SKIP[0] + 5, scenes.Story.SKIP[1] + 5))
         self.frames(0.6)
         click(app, scenes.LordSelect.CARDS[C.SHU].center)
@@ -416,8 +436,40 @@ class FlowTest(unittest.TestCase):
         self.app.switch("wars")
         scene = self.app.scene
         self.assertEqual((scene.wars, scene.pick), (["yellow"], "yellow"))
-        click(self.app, scene.marker("yiling").center)
+        self.assertEqual(scene.locked, ["bowang", "xinye", "changban", "chibi"])      # 외전은 감춰 둔다
+        click(self.app, scene.marker("chibi").center)
         self.assertEqual(scene.pick, "yellow")
+
+    def test_memory_replays_without_touching_the_record(self):
+        campaign = self.app.campaign
+        campaign.faction = C.SHU
+        campaign.record["cleared"] = ["yellow"]
+        campaign.record["slain"] = ["장각"]
+        self.app.switch("base")
+        click(self.app, scenes.Base.MEMORY.center)
+        self.frames(0.8)
+        scene = self.app.scene
+        self.assertIsInstance(scene, scenes.Memory)
+        self.assertEqual((scene.wars, scene.pick), (["yellow"], "yellow"))
+        click(self.app, scenes.WarSelect.GO.center)
+        self.frames(0.6)
+        self.frames(0.4)
+        click(self.app, (320, 180))
+        self.frames(0.8)
+        self.assertIsInstance(self.app.scene, Battle)
+        world = self.server.rooms["yellow"].world
+        self.assertIn("장각", [a.name for a in world.alive_armies(C.YELLOW)])        # 그때 그대로
+        world._hurt(army(world, "장보"), 10 ** 9)
+        world._capture(world.capital(C.YELLOW), C.SHU)
+        end = time.time() + 8
+        while not isinstance(self.app.scene, scenes.Result) and time.time() < end:
+            time.sleep(0.02)
+            self.frames(0.1, 0.1)
+        self.assertTrue(self.app.scene.result["replay"])
+        self.assertEqual(campaign.record, {"cleared": ["yellow"], "slain": ["장각"]})
+        click(self.app, scenes.Result.BACK.center)
+        self.frames(0.8)
+        self.assertIsInstance(self.app.scene, scenes.Memory)
 
     def test_victory_is_recorded(self):
         self.to_battle()
@@ -431,7 +483,7 @@ class FlowTest(unittest.TestCase):
         self.assertIsInstance(self.app.scene, scenes.Result)
         self.assertTrue(self.app.scene.result["won"])
         record = Campaign(self.app.campaign.path).record
-        self.assertEqual(record, {"cleared": ["yellow", "bowang", "hanzhong"], "slain": ["하후연"]})
+        self.assertEqual(record, {"cleared": BEFORE_HANZHONG + ["hanzhong"], "slain": ["하후연"]})
 
 
 if __name__ == "__main__":

@@ -173,7 +173,7 @@ class Story(Scene):
         for row, (ground, k, count) in enumerate(((236, 1, 16), (262, 2, 9))):
             for i in range(count):
                 x = (i * (W + 80) / count + self.t * (14 + row * 10) + row * 30) % (W + 80) - 40
-                stand(surface, big(None, C.NEUTRAL, k, 1 + (step + i) % 2), int(x), ground + (i % 3) * 3)
+                stand(surface, big(None, C.YELLOW, k, 1 + (step + i) % 2), int(x), ground + (i % 3) * 3)
                 if i % 3 == 0:
                     flame(surface, int(x) - 9 * k, ground - 27 * k, self.app.clock + i, 0.6 * k)
 
@@ -248,6 +248,9 @@ GENERAL_LINES = {
     "서황": "진을 단단히 갖추었습니다.", "하후연": "빠르게 치고 빠지겠습니다.", "주유": "바람의 때를 읽어야 합니다.",
     "감녕": "방울 소리가 들리면 내가 온 것이오!", "태사자": "약속은 반드시 지킵니다.",
     "여몽": "괄목상대하게 해 드리지요.", "황개": "이 몸을 던져서라도 이기겠소.",
+    "위연": "샛길로 치면 단숨입니다.", "관평": "아버님 곁에서 배우겠습니다.", "주창": "장군의 청룡도는 제가 듭니다.",
+    "조인": "성을 지키는 일이라면 맡기시오.", "악진": "몸은 작아도 선봉은 내 차지요.", "우금": "군령은 엄해야 합니다.",
+    "정보": "삼대를 모신 늙은 창이 여기 있소.", "한당": "활과 배라면 자신 있소.", "능통": "이번엔 지지 않겠습니다.",
 }
 
 
@@ -256,7 +259,8 @@ class Base(Scene):
     STORY = pygame.Rect(8, H - 34, 96, 24)
     LORD = pygame.Rect(110, H - 34, 96, 24)
     RESET = pygame.Rect(W - 104, H - 34, 96, 24)
-    SPOTS = [(92, 268), (182, 282), (458, 282), (548, 268), (590, 296)]
+    MEMORY = pygame.Rect(W - 210, H - 34, 96, 24)
+    SPOTS = [(40, 262), (108, 262), (176, 262), (464, 262), (532, 262), (600, 262), (74, 310), (566, 310)]
 
     def __init__(self, app):
         super().__init__(app)
@@ -265,7 +269,7 @@ class Base(Scene):
         self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
         upcoming = app.campaign.next_war()
         if upcoming is None:
-            greeting = "천하가 모두 주공의 것입니다!"
+            greeting = "천하가 모두 주공의 것입니다! 지난 싸움은 회상에서 다시 할 수 있습니다."
         elif not app.campaign.record["cleared"]:
             greeting = "주공, 황건의 난이 번지고 있습니다. 작전 회의를 열어 첫 싸움에 나서십시오."
         else:
@@ -282,6 +286,8 @@ class Base(Scene):
     def event(self, e):
         if self.clicked(e, self.GO) or self.key(e, *ENTER):
             self.app.go("wars")
+        elif self.clicked(e, self.MEMORY):
+            self.app.go("memory")
         elif self.clicked(e, self.STORY):
             self.app.go("story")
         elif self.clicked(e, self.LORD):
@@ -360,8 +366,8 @@ class Base(Scene):
             bob = int((clock * 1.5 + x * 0.07) % 2)
             stand(surface, big(name, faction, 2, 0, x > 340), x, y - bob)
             text(surface, name, (x, y + 9), GOLD if name == C.LORD_NAMES[faction] else CREAM, anchor="center")
-        pygame.draw.ellipse(surface, (96, 74, 56), (116, 296, 44, 12))
-        flame(surface, 138, 300, clock, 1.3)
+        pygame.draw.ellipse(surface, (96, 74, 56), (246, 300, 44, 12))
+        flame(surface, 268, 304, clock, 1.3)
 
         panel(surface, (8, 8, 236, 42))
         surface.blit(art.portrait(C.LORD_NAMES[faction], faction), (16, 16))
@@ -378,6 +384,7 @@ class Base(Scene):
         button(surface, self.GO, "작전 회의 (출전)", self.hover(self.GO))
         button(surface, self.STORY, "이야기 다시", self.hover(self.STORY), "wood")
         button(surface, self.LORD, "군주 바꾸기", self.hover(self.LORD), "wood")
+        button(surface, self.MEMORY, "회 상", self.hover(self.MEMORY), "wood")
         button(surface, self.RESET, "한 번 더!" if self.armed > 0 else "처음부터", self.hover(self.RESET), "wood")
 
     def _bubble(self, surface, name, line, x, y):
@@ -397,12 +404,21 @@ class WarSelect(Scene):
     GO = pygame.Rect(442, 312, 112, 30)
     BACK = pygame.Rect(560, 312, 62, 30)
 
+    TITLE, ACTION, REPLAY = "나갈 전쟁을 고르십시오", "출 진 !", False
+
     def __init__(self, app):
         super().__init__(app)
         self.faction = app.campaign.faction
-        self.wars = app.campaign.unlocked()                     # 고를 수 있는 전쟁
-        self.locked = [w for w in C.wars_for(self.faction) if w not in self.wars]
-        self.pick = app.campaign.next_war() or self.wars[-1]
+        self._choose(app.campaign)
+
+    def _choose(self, campaign):
+        upcoming = campaign.next_war()
+        self.wars = [upcoming] if upcoming else []              # 지금 나갈 전쟁 (지난 전쟁은 회상에서)
+        self.done = campaign.cleared_wars()
+        self.locked = [w for w in C.wars_for(self.faction)
+                       if w not in self.wars and w not in self.done
+                       and (campaign.story_done() or not C.WARS[w].get("extra"))]
+        self.pick = upcoming
 
     def marker(self, war_id):
         x, y = C.WARS[war_id]["spot"]
@@ -412,14 +428,14 @@ class WarSelect(Scene):
         for war_id in self.wars:
             if self.clicked(e, self.marker(war_id)):
                 self.pick = war_id
-        index = self.wars.index(self.pick)
-        if self.clicked(e, self.GO) or self.key(e, *ENTER):
-            self.app.go("depart", self.pick)
+        index = self.wars.index(self.pick) if self.wars else 0
+        if self.wars and (self.clicked(e, self.GO) or self.key(e, *ENTER)):
+            self.app.go("depart", (self.pick, self.REPLAY))
         elif self.clicked(e, self.BACK) or self.key(e, pygame.K_ESCAPE):
             self.app.go("base")
-        elif self.key(e, pygame.K_RIGHT, pygame.K_DOWN):
+        elif self.wars and self.key(e, pygame.K_RIGHT, pygame.K_DOWN):
             self.pick = self.wars[(index + 1) % len(self.wars)]
-        elif self.key(e, pygame.K_LEFT, pygame.K_UP):
+        elif self.wars and self.key(e, pygame.K_LEFT, pygame.K_UP):
             self.pick = self.wars[(index - 1) % len(self.wars)]
 
     def _map(self):
@@ -447,7 +463,7 @@ class WarSelect(Scene):
             x, y = rng.randrange(10, 370), rng.randrange(20, 340)
             if all(math.dist((x, y), C.WARS[w]["spot"]) > 34 for w in C.WARS):
                 image.blit(art.tree(rng.randrange(6)), (x, y))
-        for faction, pos in ((C.WEI, (214, 52)), (C.SHU, (92, 208)), (C.WU, (340, 282))):
+        for faction, pos in ((C.WEI, (98, 66)), (C.SHU, (34, 188)), (C.WU, (232, 322))):
             seal = pygame.Rect(0, 0, 34, 34)
             seal.center = pos
             panel(image, seal, "paper")
@@ -461,6 +477,12 @@ class WarSelect(Scene):
     def draw(self, surface):
         surface.blit(once("warmap", self._map), (0, 0))
         record = self.app.campaign.record
+        if not self.REPLAY:                                          # 지나온 전쟁은 표시만
+            for war_id in self.done:
+                x, y = C.WARS[war_id]["spot"]
+                surface.blit(art.flag(self.faction, 0, 24), (x - 4, y - 18))
+                panel(surface, (x - 16, y - 6, 18, 18), "red")
+                text(surface, "승", (x - 7, y + 3), GOLD, anchor="center")
         for war_id in self.locked:                                   # 아직 오지 않은 시대
             x, y = C.WARS[war_id]["spot"]
             label = f"{C.WARS[war_id]['year']}년 ?"
@@ -480,17 +502,25 @@ class WarSelect(Scene):
             shadow(surface, x, y + 8, 11)
             surface.blit(art.flag(C.foe_of(war_id, self.faction), int(self.app.clock * 4) % 2 if chosen else 0, 24),
                          (x - 4, y - 18 - lift))
-            if war_id in record["cleared"]:
+            if war_id in record["cleared"] and not self.REPLAY:
                 panel(surface, (x - 16, y - 6, 18, 18), "red")
                 text(surface, "승", (x - 7, y + 3), GOLD, anchor="center")
             label = pygame.Rect(0, 0, width(war["name"]) + 10, 17)
             label.midtop = (x, y + 11)
             panel(surface, label, "red" if chosen else "wood")
             text(surface, war["name"], label.center, GOLD if chosen else CREAM, anchor="center", outline=None)
-        title = "나갈 전쟁을 고르십시오"
+        title = self.TITLE
         panel(surface, (8, 8, width(title) + 20, 24))
         text(surface, title, (18, 14), CREAM)
-        self._info(surface, record)
+        if self.pick:
+            self._info(surface, record)
+        else:
+            panel(surface, self.PANEL)
+            message = ("아직 이긴 전쟁이 없습니다. 첫 싸움을 마치면 여기에서 다시 싸울 수 있습니다." if self.REPLAY else
+                       "모든 전장을 평정했습니다. 지난 싸움은 회상에서 다시 할 수 있습니다.")
+            for i, line in enumerate(wrap(message, self.PANEL.w - 24)):
+                text(surface, line, (self.PANEL.x + 12, self.PANEL.y + 40 + i * 16), CREAM)
+            button(surface, self.BACK, "기지로", self.hover(self.BACK), "wood")
 
     def _info(self, surface, record):
         war = C.WARS[self.pick]
@@ -499,36 +529,49 @@ class WarSelect(Scene):
         panel(surface, box)
         x = box.x + 12
         text(surface, war["name"], (box.centerx, box.y + 18), GOLD, 2, anchor="center")
-        text(surface, f"서기 {war['year']}년 · 상대 {C.FACTION_NAMES[foe]}", (box.centerx, box.y + 40), CREAM,
+        kind = "외전 · " if war.get("extra") else ""
+        text(surface, f"{kind}서기 {war['year']}년 · 상대 {C.FACTION_NAMES[foe]}", (box.centerx, box.y + 40), CREAM,
              anchor="center")
-        text(surface, "난이도 " + "★" * war["level"] + "☆" * (3 - war["level"]), (box.centerx, box.y + 56),
+        text(surface, "난이도 " + "★" * war.get("stars", war["level"]) + "☆" * (3 - war.get("stars", war["level"])), (box.centerx, box.y + 56),
              (255, 180, 90), anchor="center")
-        for i, line in enumerate(wrap(war["story"], box.w - 24)):
-            text(surface, line, (x, box.y + 72 + i * 14), CREAM)
-        text(surface, "적장", (x, box.y + 146), MUTED)
+        for i, line in enumerate(wrap(war["story"], box.w - 24)[:4]):
+            text(surface, line, (x, box.y + 70 + i * 13), CREAM)
+        text(surface, "적장", (x, box.y + 126), MUTED)
+        slain = [] if self.REPLAY else record["slain"]
         for i, name in enumerate(war["foes"][foe]):
             col, row = i % 4, i // 4
-            px, py = x + col * 46, box.y + 162 + row * 46
+            px, py = x + col * 46, box.y + 137 + row * 38
             surface.blit(art.portrait(name, foe), (px + 6, py))
-            if name in record["slain"]:
+            if name in slain:
                 pygame.draw.line(surface, RED, (px + 7, py + 1), (px + 30, py + 24), 3)
                 pygame.draw.line(surface, RED, (px + 30, py + 1), (px + 7, py + 24), 3)
-            text(surface, name, (px + 19, py + 33), MUTED if name in record["slain"] else CREAM, anchor="center")
-        text(surface, "아군", (x, box.y + 214), MUTED)
+            text(surface, name, (px + 19, py + 31), MUTED if name in slain else CREAM, anchor="center")
+        text(surface, "아군", (x, box.y + 217), MUTED)
         for i, general in enumerate(C.GENERALS[self.faction]):
-            surface.blit(art.portrait(general[0], self.faction), (x - 2 + i * 36, box.y + 230))
-        text(surface, f"본진 {josa(war['hq'][foe], '을', '를')} 차지하면 승리", (box.centerx, box.y + 276), GOLD, anchor="center")
-        button(surface, self.GO, "출 진 !", self.hover(self.GO))
+            surface.blit(art.portrait(general[0], self.faction), (x + 6 + (i % 4) * 46, box.y + 231 + i // 4 * 27))
+        text(surface, f"본진 {josa(war['hq'][foe], '을', '를')} 차지하면 승리", (box.centerx, box.y + 295), GOLD, anchor="center")
+        button(surface, self.GO, self.ACTION, self.hover(self.GO))
         button(surface, self.BACK, "기지로", self.hover(self.BACK), "wood")
+
+
+class Memory(WarSelect):
+    """회상: 이겨 본 전쟁을 그때 그대로 다시 싸운다. 원정 기록은 바뀌지 않는다."""
+
+    TITLE, ACTION, REPLAY = "회상 — 다시 싸울 전장", "회상하기", True
+
+    def _choose(self, campaign):
+        self.wars = campaign.cleared_wars()
+        self.done, self.locked = [], []
+        self.pick = self.wars[-1] if self.wars else None
 
 
 # ------------------------------------------------------------------ 출진
 class Depart(Scene):
     SECONDS = 6.0
 
-    def __init__(self, app, war_id):
+    def __init__(self, app, war_id, replay=False):
         super().__init__(app)
-        self.war_id = war_id
+        self.war_id, self.replay = war_id, replay
         self.faction = app.campaign.faction
         self.done = False
 
@@ -540,7 +583,7 @@ class Depart(Scene):
         super().update(dt)
         if self.t >= self.SECONDS and not self.done:
             self.done = True
-            self.app.start_battle(self.war_id)
+            self.app.start_battle(self.war_id, self.replay)
 
     def draw(self, surface):
         faction, t = self.faction, min(self.t, self.SECONDS)
@@ -559,11 +602,11 @@ class Depart(Scene):
             x = (i * 53 - int(t * 60)) % W
             pygame.draw.line(surface, (162, 130, 92), (x, 254 + (i * 7) % 36), (x + 6, 254 + (i * 7) % 36))
         self._gate(surface, 40 - int(max(0, t - 1.2) * 46))
-        march = max(0.0, t - 0.5) * 86
+        march = max(0.0, t - 0.5) * 104
         frame = int(self.app.clock * 6) % 2
         column = [C.LORD_NAMES[faction]] + [g[0] for g in C.GENERALS[faction]]
         for i, name in enumerate(column):
-            x = 40 + march - i * 76
+            x = 40 + march - i * 62
             if x > 36 and x < W + 60:
                 image = once(("march", name, faction, frame), lambda: scaled(art.rider(name, faction, frame), 2))
                 shadow(surface, int(x), 284, 30)
@@ -617,12 +660,12 @@ class Result(Scene):
 
     def __init__(self, app, result):
         super().__init__(app)
-        self.result = result            # war, won, slain(벤 적장), fallen(쓰러진 아군), reason
+        self.result = result            # war, won, slain(벤 적장), fallen(쓰러진 아군), reason, replay
         self.faction = app.campaign.faction
 
     def event(self, e):
         if self.clicked(e, self.BACK) or (self.t > 0.8 and self.key(e, *ENTER)):
-            self.app.go("base")
+            self.app.go("memory" if self.result.get("replay") else "base")
 
     def draw(self, surface):
         r, faction, clock = self.result, self.faction, self.app.clock
@@ -641,27 +684,37 @@ class Result(Scene):
                 y = (i * 41 + clock * 220) % H
                 pygame.draw.line(surface, (140, 156, 186), (x, y), (x - 2, y + 6))
         pygame.draw.rect(surface, (116, 100, 74) if won else (72, 68, 66), (0, 288, W, H - 288))
-        title = ("천하통일" if self.app.campaign.unified() else "승  리") if won else "패  배"
+        replay = r.get("replay")
+        title = "패  배"
+        if won:
+            title = "승  리"
+            if not replay and self.app.campaign.unified():
+                title = "천하통일"
+            elif not replay and r["war"] == C.FINAL_WAR:
+                title = "대  승"
         text(surface, title, (W // 2, 36), (255, 228, 100) if won else (196, 200, 216), 4, anchor="center")
-        text(surface, f"{war['name']} — {r['reason']}", (W // 2, 68), CREAM, anchor="center")
+        head = f"회상 · {war['name']}" if replay else war["name"]
+        text(surface, f"{head} — {r['reason']}", (W // 2, 66), CREAM, anchor="center")
+        if won and not replay and r["war"] == C.FINAL_WAR and not self.app.campaign.unified():
+            text(surface, "본편을 마쳤습니다. 외전이 지도에 나타납니다!", (W // 2, 80), GOLD, anchor="center")
         names = [C.LORD_NAMES[faction]] + [g[0] for g in C.GENERALS[faction] if g[0] not in r["fallen"]]
         for i, name in enumerate(names):
-            x = W // 2 + int((i - (len(names) - 1) / 2) * 66)
+            x = W // 2 + int((i - (len(names) - 1) / 2) * 62)
             jump = int(abs(math.sin(clock * 5 + i)) * 7) if won else 0
             shadow(surface, x, 290, 18)
             stand(surface, big(name, faction, 2), x, 290 - jump)
         foe = C.foe_of(r["war"], faction)
         for row, (label, people, owner, cross) in enumerate((("벤 적장", r["slain"], foe, True),
-                                                             ("다친 아군 (다음 전쟁에 복귀)", r["fallen"], faction, False))):
+                                                             ("다친 아군 (곧 복귀)", r["fallen"], faction, False))):
             x = 90 + row * 290
-            panel(surface, (x - 10, 86, 180, 82))
-            text(surface, label, (x + 80, 98), GOLD, anchor="center")
+            panel(surface, (x - 10, 90, 180, 116))
+            text(surface, label, (x + 80, 102), GOLD, anchor="center")
             if not people:
                 text(surface, "없음", (x + 80, 132), MUTED, anchor="center")
-            for i, name in enumerate(people[:5]):
-                px = x - 4 + i * 33
-                surface.blit(art.portrait(name, owner), (px, 110))
+            for i, name in enumerate(people[:8]):
+                px, py = x + 2 + (i % 4) * 41, 114 + (i // 4) * 44
+                surface.blit(art.portrait(name, owner), (px, py))
                 if cross:
-                    pygame.draw.line(surface, RED, (px + 1, 111), (px + 24, 134), 2)
-                text(surface, name[:3], (px + 13, 148), CREAM, anchor="center")
+                    pygame.draw.line(surface, RED, (px + 1, py + 1), (px + 24, py + 24), 2)
+                text(surface, name[:3], (px + 13, py + 34), CREAM, anchor="center")
         button(surface, self.BACK, "기지로 돌아가기", self.hover(self.BACK))

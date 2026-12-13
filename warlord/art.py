@@ -53,6 +53,42 @@ LOOKS = {
                robe=(222, 176, 52), armor=(184, 140, 60)),
     "장보": look("short", helm="turban", weapon="sword", horse=(120, 88, 56), robe=(204, 156, 46)),
     "장량": look("bushy", helm="turban", weapon="mace", horse=(90, 66, 48), robe=(204, 156, 46)),
+    "위연": look("short", helm="crest", weapon="guandao", horse=(92, 58, 44), skin=(188, 118, 90), wide=True),
+    "관평": look(helm="silver", weapon="sword", horse=(150, 96, 60)),
+    "주창": look("bushy", helm="band", weapon="bow", horse=(60, 48, 44), skin=(178, 122, 92), wide=True),
+    "조인": look("short", helm="silver", weapon="spear", horse=(98, 70, 52), armor=IRON, wide=True),
+    "악진": look("short", helm="crest", weapon="mace", horse=(160, 112, 70)),
+    "우금": look("long", helm="general", weapon="bow", horse=(82, 60, 48), armor=(116, 112, 120)),
+    "정보": look("long", beard_c=(172, 166, 160), helm="silver", weapon="serpent", horse=(128, 86, 54)),
+    "한당": look("short", helm="band", weapon="bow", horse=(170, 126, 82)),
+    "능통": look(helm="feather", weapon="halberd", horse=(188, 150, 104)),
+    "관해": look("bushy", helm="turban", weapon="axe", horse=(84, 62, 46), wide=True),
+    "파재": look("short", helm="turban", weapon="spear", horse=(122, 94, 62)),
+    "장만성": look(helm="turban", weapon="bow", horse=(140, 108, 70)),
+    "원상": look(helm="crown", weapon="bow", horse=(226, 214, 196), armor=(170, 140, 180)),
+    "원담": look("short", helm="crest", weapon="halberd", horse=(120, 84, 60)),
+    "고간": look("short", helm="silver", weapon="spear", horse=(96, 66, 50)),
+    "심배": look("long", helm="scholar", weapon="bow", horse=(150, 120, 90)),
+    "순우경": look("bushy", weapon="spear", horse=(78, 56, 44), wide=True),
+    "원희": look("short", weapon="sword", horse=(146, 104, 70)),
+    "답돈": look("bushy", helm="lion", weapon="axe", horse=(70, 52, 42), skin=(186, 130, 96), wide=True),
+    "누반": look("short", helm="feather", weapon="mace", horse=(176, 132, 86), skin=(190, 136, 100)),
+    "소복연": look(helm="band", weapon="bow", horse=(134, 96, 64), skin=(188, 134, 100)),
+    "난루": look("short", helm="lion", weapon="spear", horse=(104, 76, 54), skin=(184, 128, 94)),
+    "팽호": look("bushy", helm="band", weapon="spear", horse=(92, 66, 48), skin=(178, 120, 88), cape=False),
+    "비잔": look("short", helm="feather", weapon="bow", horse=(110, 78, 54), skin=(182, 124, 90), cape=False),
+    "조랑": look(helm="band", weapon="axe", horse=(134, 90, 58), skin=(184, 126, 92), cape=False),
+    "엄백호": look("long", helm="lion", weapon="mace", horse=(214, 204, 188), skin=(186, 130, 96), wide=True),
+    "마둔": look("short", helm="band", weapon="mace", horse=(68, 50, 42), skin=(176, 118, 86), cape=False),
+    "보둔": look(helm="band", weapon="bow", horse=(152, 110, 74), skin=(180, 122, 90), cape=False),
+    "황조": look("long", beard_c=(150, 140, 136), helm="general", weapon="bow", horse=(94, 68, 52)),
+    "진취": look("short", helm="crest", weapon="guandao", horse=(166, 116, 72)),
+    "장석": look(helm="silver", weapon="axe", horse=(120, 86, 60)),
+    "등룡": look("bushy", helm="feather", weapon="halberd", horse=(76, 56, 46)),
+    "소비": look("short", weapon="sword", horse=(184, 146, 104)),
+    "부장 병": look("short", weapon="bow"),
+    "부장 정": look(weapon="spear"),
+    "부장 무": look("bushy", weapon="mace"),
     "부장 갑": look("short"),
     "부장 을": look(helm="silver", weapon="sword"),
 }
@@ -193,8 +229,8 @@ def _weapon(image, kind, frame):
 def figure(name, faction, legs=0, armed=True):
     """서 있는 사람 (32x34 + 테두리). name 이 None 이면 병사."""
     if name is None:
-        lk = look(helm="soldier" if faction != C.NEUTRAL else "turban", cape=False,
-                  armor=(130, 112, 96) if faction != C.NEUTRAL else (146, 112, 68),
+        lk = look(helm="soldier" if faction != C.YELLOW else "turban", cape=False,
+                  armor=(130, 112, 96) if faction != C.YELLOW else (146, 112, 68),
                   weapon="spear")
     else:
         lk = LOOKS.get(name) or look()
@@ -307,7 +343,7 @@ SOLDIER_LEGS = [["...c..c...", "...B..B..."], ["..c....c..", "..B....B.."]]
 @cached
 def soldier(faction, kind, step=0, face=1):
     cloth = C.FACTION_COLORS[faction]
-    metal = (138, 140, 154) if faction != C.NEUTRAL else (232, 188, 52)
+    metal = (138, 140, 154) if faction != C.YELLOW else (232, 188, 52)
     palette = {"P": cloth, "M": metal, "S": SKIN, "E": INK, "C": cloth, "c": shade(cloth, 0.66), "A": (132, 108, 88),
                "H": (168, 140, 110), "G": GOLD, "B": BOOT}
     body = sprite(SOLDIER + SOLDIER_LEGS[step], palette)
@@ -368,6 +404,21 @@ def tree(variant):
             image.set_at((x, y), shade(base, 1.3))
         pygame.draw.line(image, shade(base, 0.7), (4, 15), (13, 15))
     return outlined(image, (34, 42, 34))
+
+
+@cached
+def autumn_tree(variant):
+    """단풍 든 나무. 소나무는 그대로 푸르다."""
+    if variant % 2 == 0:
+        return tree(variant)
+    image = tree(variant).copy()
+    leaf = [(198, 116, 48), (214, 168, 56), (170, 78, 46)][variant % 3]
+    for x in range(image.get_width()):
+        for y in range(16):
+            r, g, b, a = image.get_at((x, y))
+            if a and g > r and g > b:
+                image.set_at((x, y), (*shade(leaf, g / 130), a))
+    return image
 
 
 @cached
