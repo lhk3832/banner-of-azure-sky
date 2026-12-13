@@ -63,6 +63,29 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(self.world.round, 2)
 
 
+class EnemyGeneralTest(unittest.TestCase):
+    def test_ai_general_beats_a_lone_player_in_a_duel(self):
+        for seed in range(5):
+            world = World(seed=seed, bots=False)
+            me = world.add_general("도전자", C.SHU)
+            foe = world.add_general("맹장", C.WEI, bot=True)
+            self.assertGreater(foe.max_hp, me.max_hp * 2)
+            world.units.clear()
+            me.army, foe.army = [], []
+            me.x, me.y, foe.x, foe.y = 2100, 2300, 2150, 2300
+            for _ in range(C.TICK_RATE * 30):
+                world._rebuild_grid()
+                me.cool -= 0.05
+                foe.cool -= 0.05
+                world.set_input(me.id, 0, 0, True)
+                world._update_general(me, 0.05)
+                world._update_general(foe, 0.05)
+                if not (me.alive and foe.alive):
+                    break
+            self.assertFalse(me.alive)
+            self.assertGreater(foe.hp, foe.max_hp * 0.3)
+
+
 class MapTest(unittest.TestCase):
     def test_rivers_slow_but_bridges_do_not(self):
         for river in C.RIVERS:

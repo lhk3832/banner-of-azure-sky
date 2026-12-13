@@ -83,6 +83,11 @@ def _river(name, angle):
 # 각 강의 한가운데에 다리가 하나 있다. 강의 양 끝으로 돌아갈 수도 있다.
 RIVERS = [_river("가릉강", 150), _river("황하", -90), _river("장강", 30)]
 
+# AI 장수(적장)는 맹장이다: 체력·공격 배율, 병사에게 받는 피해 배율
+AI_GENERAL_HP = 2.6
+AI_GENERAL_ATK = 1.7
+AI_GENERAL_ARMOR = 0.6
+
 GENERALS_PER_SIDE = 3      # 사람이 모자라면 AI 무장이 채운다
 MAX_PLAYERS = 40
 WAR_SCORE_TO_WIN = 1200    # 중간 거점 하나당 초당 1점

@@ -88,7 +88,7 @@ play(3, [
 ])
 
 # 촉이 이기는 전투를 찾아 승리 장면을 남긴다
-for seed in range(10):
+for seed in range(40):
     probe = World(seed=seed)
     hero = probe.add_general("이순풍", C.SHU)
     hero.bot = True

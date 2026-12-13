@@ -12,7 +12,10 @@ import pygame
 from . import art
 from . import config as C
 from . import render
+from .iso import to_world_dir
 from .render import BROWN, GOLD, H, W, GameView, Renderer
+
+NAME_INK = (86, 46, 28)         # 흰 입력칸 위의 글씨
 from .toon import INK, panel, text
 from .tutorial import Tutorial
 
@@ -99,9 +102,9 @@ class Client:
         pygame.draw.rect(screen, INK, box, 3, border_radius=14)
         shown = (self.name + self.composing)[:10]
         rect = text(screen, shown or "이름을 입력하세요", box.center, 27 if shown else 22,
-                    BROWN if shown else (178, 152, 120), anchor="center", outline=None)
+                    NAME_INK if shown else (158, 132, 104), anchor="center", outline=None)
         if shown and int(time.time() * 2) % 2:
-            pygame.draw.line(screen, BROWN, (rect.right, box.y + 12), (rect.right, box.bottom - 12), 3)
+            pygame.draw.line(screen, NAME_INK, (rect.right, box.y + 12), (rect.right, box.bottom - 12), 3)
         text(screen, "섬길 나라", (W / 2, 344), 21, BROWN, anchor="center", outline=None)
         for faction in C.FACTIONS:
             r = self.buttons[faction]
@@ -281,8 +284,8 @@ class Client:
         dx = dy = 0
         if self.chat is None:
             moves = {MOVE_KEYS[k] for k in self.held if k in MOVE_KEYS}
-            dx = sum(m[0] for m in moves)
-            dy = sum(m[1] for m in moves)
+            # 방향키는 화면 기준이고, 서버에는 월드 방향으로 보낸다
+            dx, dy = to_world_dir(sum(m[0] for m in moves), sum(m[1] for m in moves))
         attack = self.chat is None and pygame.KSCAN_SPACE in self.held
         current = (dx, dy, attack)
         now = time.time()

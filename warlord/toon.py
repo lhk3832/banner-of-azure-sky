@@ -203,14 +203,14 @@ def panel(target, rect, kind="paper"):
         w, h = rect.size
 
         def draw(canvas):
-            face = {"paper": [(255, 246, 216), (240, 218, 170)],
-                    "wood": [(112, 62, 44), (70, 36, 30)],
-                    "red": [(232, 92, 62), (170, 46, 38)],
-                    "gold": [(255, 214, 92), (222, 150, 40)],
-                    "dim": [(92, 82, 78), (62, 54, 52)]}[kind]
+            face = {"paper": [(58, 42, 38), (30, 20, 22)],
+                    "wood": [(52, 34, 32), (24, 16, 20)],
+                    "red": [(176, 62, 40), (108, 28, 28)],
+                    "gold": [(214, 160, 62), (146, 92, 30)],
+                    "dim": [(74, 66, 66), (44, 38, 40)]}[kind]
             box(canvas, 3, 6, w - 6, h - 8, (0, 0, 0), 14, 0, skia.Paint(Color=skia.Color(0, 0, 0, 70)))
             box(canvas, 3, 3, w - 6, h - 8, face[0], 14, 4, gradient((0, 0), (0, h), face))
-            trim = {"paper": (172, 118, 62), "wood": (226, 176, 86)}.get(kind, (255, 236, 180))
+            trim = {"paper": (206, 160, 84), "wood": (196, 150, 78)}.get(kind, (246, 214, 148))
             canvas.drawRoundRect(skia.Rect.MakeXYWH(9, 9, w - 18, h - 20), 9, 9, stroke(trim, 2, 200))
 
         _panels[key] = render(w, h, draw)

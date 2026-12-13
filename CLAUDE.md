@@ -1,6 +1,6 @@
 # 창천의 깃발
 
-삼국 시대를 배경으로 한 만화풍 무장 전쟁 게임. Python 3.13, pygame-ce + skia-python. 사용자와는 한국어로 대화한다.
+삼국 시대를 배경으로 한 무장 전쟁 게임. Python 3.13, pygame-ce + skia-python. 사용자와는 한국어로 대화한다.
 
 ## 먼저 읽을 것
 
@@ -22,7 +22,7 @@ PowerShell에서 `python`이 잡히지 않으면 `$env:LOCALAPPDATA\Programs\Pyt
 
 - `warlord/world.py` 서버가 판정하는 시뮬레이션. 그래픽·네트워크를 import하지 않는다
 - `warlord/server.py`, `client.py` 통신. 클라이언트가 보낸 값은 서버에서 검증한다
-- `warlord/toon.py`, `art.py`, `render.py` 그리기
+- `warlord/toon.py`, `art.py`, `render.py` 그리기, `iso.py` 비스듬한 시점의 좌표 변환
 - `warlord/tutorial.py` 튜토리얼 (화면과 무관한 로직)
 
 ## 규칙

@@ -4,6 +4,7 @@ import math
 import random
 
 from . import config as C
+from .iso import octant
 
 CELL = 160
 
@@ -47,7 +48,7 @@ class Unit:
         self.cool = random.random()
         self.target = None
         self.think = random.random() * 0.3
-        self.face = 1 if x < C.CENTER[0] else -1
+        self.face = octant(C.CENTER[0] - x, C.CENTER[1] - y)   # 바라보는 방위(0~7)
         self.swing = 0.0            # 공격 동작 표시 시간
         self.home = (x, y)
         self.alive = True
@@ -58,6 +59,7 @@ class General(Unit):
         super().__init__(uid, "general", faction, x, y)
         self.name = name
         self.bot = bot
+        self.elite = bot          # AI 장수(맹장)의 능력치를 받는가
         self.level = 1
         self.xp = 0
         self.gold = 120
@@ -65,7 +67,7 @@ class General(Unit):
         self.order = "follow"
         self.formation = "square"
         self.anchor = (x, y)        # '사수' 명령의 기준점
-        self.heading = (float(self.face), 0.0)
+        self.heading = (math.cos(self.face * math.pi / 4), math.sin(self.face * math.pi / 4))
         self.move = (0.0, 0.0)
         self.attacking = False
         self.skill_cd = {k: 0.0 for k in C.SKILLS}
@@ -87,10 +89,12 @@ class General(Unit):
 
     @property
     def attack_power(self):
-        return C.UNITS["general"]["atk"] + 4 * (self.level - 1)
+        base = C.UNITS["general"]["atk"] + 4 * (self.level - 1)
+        return base * C.AI_GENERAL_ATK if self.elite else base
 
     def apply_level(self):
-        self.max_hp = C.UNITS["general"]["hp"] + 60 * (self.level - 1)
+        base = C.UNITS["general"]["hp"] + 60 * (self.level - 1)
+        self.max_hp = base * C.AI_GENERAL_HP if self.elite else base
 
 
 class Point:
@@ -337,6 +341,8 @@ class World:
         if leader:
             amount *= C.FORMATIONS[leader.formation]["def"]
         amount *= random.uniform(0.85, 1.15)
+        if victim.kind == "general" and victim.elite and (attacker is None or attacker.kind != "general"):
+            amount *= C.AI_GENERAL_ARMOR       # 맹장은 졸병의 칼에 잘 쓰러지지 않는다
         victim.hp -= amount
         big = victim.kind == "general" or (attacker is not None and attacker.kind == "general")
         if big:
@@ -366,7 +372,7 @@ class World:
             self._disband(victim)
             if killer:
                 killer.kills += 1
-                self._reward(killer, 90, 80)
+                self._reward(killer, *((200, 160) if victim.elite else (90, 80)))
                 self.announce(f"{josa(killer.name, '이', '가')} 적장 {josa(victim.name, '을', '를')} 베었다!", killer.faction)
             else:
                 self.announce(f"{victim.name} 장군이 쓰러졌다!", victim.faction)
@@ -388,7 +394,7 @@ class World:
                 atk *= 1.4
         u.cool = stats["cd"] * random.uniform(0.9, 1.1)
         u.swing = 0.25
-        u.face = 1 if target.x >= u.x else -1
+        u.face = octant(target.x - u.x, target.y - u.y)
         if u.kind == "bow":
             self.events.append(["arrow", u.x, u.y, target.x, target.y])
         self.damage(target, atk, u)
@@ -403,26 +409,26 @@ class World:
         step = min(speed * dt, d - stop)
         u.x += dx / d * step
         u.y += dy / d * step
-        if abs(dx) > 3:
-            u.face = 1 if dx > 0 else -1
+        if d > 8:
+            u.face = octant(dx, dy)
 
     def _formation_slot(self, g, index, total, kind):
         hx, hy = g.heading
         if g.formation == "square":
             cols = max(4, int(math.ceil(math.sqrt(total))))
             row, col = divmod(index, cols)
-            fwd = 55 - row * 30
-            side = (col - (cols - 1) / 2) * 30
+            fwd = 70 - row * 40
+            side = (col - (cols - 1) / 2) * 40
         elif g.formation == "line":
             half = max(1, (total + 1) // 2)
             row, col = divmod(index, half)
-            side = (col - (half - 1) / 2) * 34
-            fwd = 45 - row * 38 + abs(side) * 0.35
+            side = (col - (half - 1) / 2) * 42
+            fwd = 55 - row * 46 + abs(side) * 0.35
         else:  # wedge
             row = int((math.sqrt(8 * index + 1) - 1) / 2)
             col = index - row * (row + 1) // 2
-            fwd = 85 - row * 30
-            side = (col - row / 2) * 34
+            fwd = 100 - row * 38
+            side = (col - row / 2) * 42
         return g.x + hx * fwd - hy * side, g.y + hy * fwd + hx * side
 
     def _update_soldier(self, u, dt, slot):
@@ -479,12 +485,12 @@ class World:
 
     def _separate(self):
         for u in list(self.units.values()):
-            for o in self.near(u.x, u.y, 20):
+            for o in self.near(u.x, u.y, 28):
                 if o is u:
                     continue
                 dx, dy = u.x - o.x, u.y - o.y
                 d = math.hypot(dx, dy) or 0.1
-                push = (20 - d) * 0.25
+                push = (28 - d) * 0.25
                 if push > 0:
                     u.x += dx / d * push
                     u.y += dy / d * push
@@ -513,16 +519,15 @@ class World:
             hy = g.heading[1] * 0.8 + dy / length * 0.2
             n = math.hypot(hx, hy)
             g.heading = (hx / n, hy / n) if n > 0.05 else (dx / length, dy / length)
-            if abs(dx) > 0.1:
-                g.face = 1 if dx > 0 else -1
+            g.face = octant(dx, dy)
         if g.attacking and g.cool <= 0:
             g.cool = C.UNITS["general"]["cd"]
             g.swing = 0.25
             victims = [u for u in self.near(g.x, g.y, C.UNITS["general"]["range"])
                        if u.faction != g.faction]
             if victims:
-                victims.sort(key=lambda u: dist(g.x, g.y, u.x, u.y))
-                g.face = 1 if victims[0].x >= g.x else -1
+                victims.sort(key=lambda u: (u.kind != "general", dist(g.x, g.y, u.x, u.y)))   # 적장을 먼저 벤다
+                g.face = octant(victims[0].x - g.x, victims[0].y - g.y)
                 for u in victims[:3]:
                     self.damage(u, g.attack_power * (1.4 if g.buff > 0 else 1.0), g)
             self.events.append(["slash", g.x, g.y, g.face])
@@ -591,9 +596,13 @@ class World:
             else:
                 g.move = ((foe.x - g.x) / d, (foe.y - g.y) / d)
                 g.attacking = d < 90
-            crowd = sum(1 for u in self.near(g.x, g.y, 140) if u.faction != g.faction)
-            if crowd >= 4:
+            close = [u for u in self.near(g.x, g.y, 140) if u.faction != g.faction]
+            crowd = len(close)
+            rival = any(u.kind == "general" for u in close)
+            if rival or crowd >= 4:
                 self.use_skill(g.id, "q")
+            if d > 180 and foe.kind == "general":
+                self.use_skill(g.id, "r")          # 적장을 보면 말을 달려 덤빈다
             if crowd >= 2 and len(g.army) >= 8:
                 self.use_skill(g.id, "e")
             return
