@@ -41,6 +41,19 @@ class Campaign:
     def record(self):
         return self.records[self.faction]
 
+    def unlocked(self):
+        """지금 나갈 수 있는 전쟁. 이야기의 시대 순서대로, 앞 전쟁을 이겨야 다음이 열린다."""
+        cleared, opened, ready = self.record["cleared"], [], True
+        for war_id in C.wars_for(self.faction):
+            if ready or war_id in cleared:
+                opened.append(war_id)
+            ready = ready and war_id in cleared
+        return opened
+
+    def next_war(self):
+        """아직 이기지 못한 가장 이른 전쟁. 모두 이겼으면 None."""
+        return next((w for w in C.wars_for(self.faction) if w not in self.record["cleared"]), None)
+
     def finish(self, war_id, won, slain):
         """한 판의 결과를 남긴다. 쓰러진 적장은 져도 돌아오지 않는다."""
         record = self.record

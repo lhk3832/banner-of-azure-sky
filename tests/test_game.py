@@ -204,6 +204,29 @@ class CampaignTest(unittest.TestCase):
             self.assertIsNone(Campaign(path).faction)
 
 
+class UnlockTest(unittest.TestCase):
+    def test_wars_open_in_story_order(self):
+        campaign = Campaign()
+        for faction in C.FACTIONS:
+            campaign.faction = faction
+            wars = C.wars_for(faction)
+            years = [C.WARS[w]["year"] for w in wars]
+            self.assertEqual((wars[0], years), ("yellow", sorted(years)))
+            for count, war_id in enumerate(wars, 1):
+                self.assertEqual(campaign.unlocked(), wars[:count])
+                campaign.finish(war_id, False, [])
+                self.assertEqual(campaign.next_war(), war_id)
+                campaign.finish(war_id, True, [])
+            self.assertIsNone(campaign.next_war())
+            self.assertEqual(campaign.unlocked(), wars)
+
+    def test_already_cleared_wars_stay_open(self):
+        campaign = Campaign()
+        campaign.faction = C.SHU
+        campaign.record["cleared"] = ["hanzhong"]
+        self.assertEqual(campaign.unlocked(), ["yellow", "hanzhong"])
+
+
 class TutorialTest(unittest.TestCase):
     def test_steps_advance_by_actions(self):
         world = quiet_world()
@@ -329,6 +352,7 @@ class FlowTest(unittest.TestCase):
 
     def to_battle(self):
         app = self.app
+        app.campaign.records[C.SHU]["cleared"] = ["yellow", "bowang"]    # 한중까지 열어 둔다
         click(app, (scenes.Story.SKIP[0] + 5, scenes.Story.SKIP[1] + 5))
         self.frames(0.6)
         click(app, scenes.LordSelect.CARDS[C.SHU].center)
@@ -387,6 +411,14 @@ class FlowTest(unittest.TestCase):
         self.assertIsInstance(self.app.scene, scenes.Base)
         self.assertTrue(self.wait_empty())
 
+    def test_only_the_current_era_can_be_chosen(self):
+        self.app.campaign.faction = C.SHU
+        self.app.switch("wars")
+        scene = self.app.scene
+        self.assertEqual((scene.wars, scene.pick), (["yellow"], "yellow"))
+        click(self.app, scene.marker("yiling").center)
+        self.assertEqual(scene.pick, "yellow")
+
     def test_victory_is_recorded(self):
         self.to_battle()
         world = self.server.rooms["hanzhong"].world
@@ -399,7 +431,7 @@ class FlowTest(unittest.TestCase):
         self.assertIsInstance(self.app.scene, scenes.Result)
         self.assertTrue(self.app.scene.result["won"])
         record = Campaign(self.app.campaign.path).record
-        self.assertEqual(record, {"cleared": ["hanzhong"], "slain": ["하후연"]})
+        self.assertEqual(record, {"cleared": ["yellow", "bowang", "hanzhong"], "slain": ["하후연"]})
 
 
 if __name__ == "__main__":

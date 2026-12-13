@@ -263,14 +263,14 @@ class Base(Scene):
         self.faction = app.campaign.faction
         self.speech = None                  # (말한 사람, 말, x, y, 남은 시간)
         self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
-        record = app.campaign.record
-        total = len(C.wars_for(self.faction))
-        if app.campaign.unified():
+        upcoming = app.campaign.next_war()
+        if upcoming is None:
             greeting = "천하가 모두 주공의 것입니다!"
-        elif not record["cleared"]:
-            greeting = "주공, 작전 회의를 열어 첫 전장을 정하십시오."
+        elif not app.campaign.record["cleared"]:
+            greeting = "주공, 황건의 난이 번지고 있습니다. 작전 회의를 열어 첫 싸움에 나서십시오."
         else:
-            greeting = f"{total}곳 가운데 {len(record['cleared'])}곳을 평정했습니다. 다음은 어디입니까?"
+            war = C.WARS[upcoming]
+            greeting = f"때는 {war['year']}년, {war['name']}의 막이 올랐습니다."
         self.greeting = greeting
 
     def people(self):
@@ -400,9 +400,9 @@ class WarSelect(Scene):
     def __init__(self, app):
         super().__init__(app)
         self.faction = app.campaign.faction
-        self.wars = C.wars_for(self.faction)
-        cleared = app.campaign.record["cleared"]
-        self.pick = next((w for w in self.wars if w not in cleared), self.wars[0])
+        self.wars = app.campaign.unlocked()                     # 고를 수 있는 전쟁
+        self.locked = [w for w in C.wars_for(self.faction) if w not in self.wars]
+        self.pick = app.campaign.next_war() or self.wars[-1]
 
     def marker(self, war_id):
         x, y = C.WARS[war_id]["spot"]
@@ -440,7 +440,6 @@ class WarSelect(Scene):
                                 ([(30, 262), (108, 236), (176, 250), (226, 236), (300, 244), (352, 212), (424, 224)], "장강", (96, 252))):
             pygame.draw.lines(image, (70, 110, 130), False, river, 7)
             pygame.draw.lines(image, (108, 160, 176), False, river, 3)
-            text(image, name, at, CREAM, outline=(52, 80, 100))
         for cx, cy, n in ((60, 170, 22), (148, 172, 12), (40, 40, 10), (120, 320, 9), (300, 310, 7), (336, 40, 5)):
             for i in range(n):
                 image.blit(art.mountain(i % 3), (cx + rng.randint(-40, 30), cy + rng.randint(-26, 20)))
@@ -454,12 +453,25 @@ class WarSelect(Scene):
             panel(image, seal, "paper")
             pygame.draw.rect(image, C.FACTION_COLORS[faction], seal.inflate(-6, -6))
             text(image, C.FACTION_HANJA[faction], seal.center, CREAM, 2, anchor="center")
+        for name, at in (("황하", (96, 80)), ("장강", (96, 252))):
+            text(image, name, at, CREAM, outline=(52, 80, 100))
         pygame.draw.rect(image, (110, 74, 48), image.get_rect(), 4)
         return image
 
     def draw(self, surface):
         surface.blit(once("warmap", self._map), (0, 0))
         record = self.app.campaign.record
+        for war_id in self.locked:                                   # 아직 오지 않은 시대
+            x, y = C.WARS[war_id]["spot"]
+            label = f"{C.WARS[war_id]['year']}년 ?"
+            box = pygame.Rect(0, 0, width(label) + 10, 17)
+            box.midtop = (x, y + 11)
+            panel(surface, box, "dim")
+            text(surface, label, box.center, MUTED, anchor="center", outline=None)
+            pygame.draw.rect(surface, INK, (x - 6, y - 8, 12, 14), 2)          # 자물쇠
+            pygame.draw.rect(surface, INK, (x - 8, y - 1, 16, 12))
+            pygame.draw.rect(surface, (150, 138, 120), (x - 6, y + 1, 12, 8))
+            pygame.draw.rect(surface, INK, (x - 1, y + 3, 2, 4))
         for war_id in self.wars:
             war = C.WARS[war_id]
             x, y = war["spot"]
