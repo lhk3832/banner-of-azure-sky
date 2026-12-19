@@ -80,6 +80,8 @@ class World:
         self.winner = None
         self.members = {}                           # 편(군주) -> 그 편에서 싸우는 나라들
         self.plots_done = set()
+        self.hold = 0.0                             # 계략 장면이 나오는 동안 싸움을 멈춘다 (초)
+        self.cine_ok = 0.0                          # 이 시각 전에는 재주의 장면을 또 보이지 않는다
         self.skill_t = 0.0
         self.fast = 1                               # 지켜보기 배속 (군주의 장수가 모두 쓰러진 뒤에만)
         self.auto_run = False                       # 한 틱 안에서는 AI 가 같은 편 동맹군도 부린다
@@ -270,7 +272,17 @@ class World:
                 best = (a.x, a.y, group)
         return best
 
-    def _burst(self, kind, team, x, y, radius, secs, power, title, text, faction):
+    def _cast(self, kind, x, y, radius, secs, title, text, who, faction, force=False, quiet=False):
+        """장면과 함께 알린다. 장면(화면이 흐려지고 컷인이 나오는 동안)에는 싸움이 멈춘다."""
+        cine = not quiet and (force or self.clock >= self.cine_ok)
+        if cine:
+            self.cine_ok = self.clock + 15.0
+            self.hold = max(self.hold, 3.0)
+        self.events.append(["fx", kind, round(x), round(y), round(radius), secs, title, text, who or "", faction, cine])
+        said = f"{who}의 {title}" if who and who not in title else title
+        self.announce(f"{said}! {text}", faction)
+
+    def _burst(self, kind, team, x, y, radius, secs, power, title, text, faction, who=None, force=False, quiet=False):
         for a in self._foes(team):
             if dist(a.x, a.y, x, y) > radius:
                 continue
@@ -284,8 +296,7 @@ class World:
                 self._status(a, "weak", secs, power)
             elif kind == "roar":
                 self._status(a, "stun", secs)
-        self.events.append(["fx", kind, round(x), round(y), round(radius), secs, title])
-        self.announce(f"{title}! {text}", faction)
+        self._cast(kind, x, y, radius, secs, title, text, who, faction, force, quiet)
 
     def _skills(self):
         """장수의 도술과 재주. 조건이 맞으면 저절로 펼쳐진다."""
@@ -299,25 +310,23 @@ class World:
                 if len(near) < skill.get("min", 2):
                     continue
                 self._burst(kind, team, army.x, army.y, skill["radius"], skill["secs"], skill.get("power", 0),
-                            f"{army.name}의 {skill['title']}", skill["text"], army.faction)
+                            skill["title"], skill["text"], army.faction, army.name)
             elif kind == "fire":
                 hit = self._cluster(team, skill["radius"], near=(army.x, army.y, skill.get("reach", 240)))
                 if not hit or len(hit[2]) < skill.get("min", 2):
                     continue
                 self._burst(kind, team, hit[0], hit[1], skill["radius"], skill["secs"], skill.get("power", 0),
-                            f"{army.name}의 {skill['title']}", skill["text"], army.faction)
+                            skill["title"], skill["text"], army.faction, army.name)
             elif kind == "rage":
                 if army.fighting is None:
                     continue
                 self._status(army, "rage", skill["secs"], skill["power"])
-                self.events.append(["fx", "rage", round(army.x), round(army.y), 46, skill["secs"], skill["title"]])
-                self.announce(f"{army.name}의 {skill['title']}! {skill['text']}", army.faction)
+                self._cast("rage", army.x, army.y, 46, skill["secs"], skill["title"], skill["text"], army.name, army.faction)
             elif kind == "guard":
                 if army.fighting is None or army.troops > army.max_troops * 0.6:
                     continue
                 self._status(army, "guard", skill["secs"], skill["power"])
-                self.events.append(["fx", "guard", round(army.x), round(army.y), 46, skill["secs"], skill["title"]])
-                self.announce(f"{army.name}의 {skill['title']}! {skill['text']}", army.faction)
+                self._cast("guard", army.x, army.y, 46, skill["secs"], skill["title"], skill["text"], army.name, army.faction)
             elif kind == "heal":
                 hurt = [a for a in self.alive_armies(team) if dist(a.x, a.y, army.x, army.y) <= skill["radius"]
                         and a.troops < a.max_troops * 0.75]
@@ -325,8 +334,7 @@ class World:
                     continue
                 for a in hurt:
                     a.troops = min(a.max_troops, a.troops + skill["power"])
-                self.events.append(["fx", "heal", round(army.x), round(army.y), skill["radius"], 3.0, skill["title"]])
-                self.announce(f"{army.name}의 {skill['title']}! {skill['text']}", army.faction)
+                self._cast("heal", army.x, army.y, skill["radius"], 3.0, skill["title"], skill["text"], army.name, army.faction)
             army.cd = self.clock + skill["cd"]
 
     def _plots(self):
@@ -346,7 +354,8 @@ class World:
             hit = self._cluster(side, plot["radius"])
             if hit:
                 self._burst("roar" if kind == "stun" else kind, side, hit[0], hit[1], plot["radius"],
-                            plot["secs"], plot.get("power", 0) * scale, plot["title"], plot["text"], color)
+                            plot["secs"], plot.get("power", 0) * scale, plot["title"], plot["text"], plot.get("face", color),
+                            plot.get("who"), True, plot.get("quiet", False))
             return
         if kind == "inspire":
             for a in self.alive_armies(side):
@@ -365,8 +374,8 @@ class World:
                 x, y = tilemap.center(*self.camp(home, slot))
                 uid = max(self.armies) + 1
                 self.armies[uid] = Army(uid, spec, color, x, y, side)
-        self.events.append(["fx", kind, 0, 0, 0, plot.get("secs", 3), plot["title"]])
-        self.announce(f"{plot['title']}! {plot['text']}", color)
+        self._cast(kind, 0, 0, 0, plot.get("secs", 3), plot["title"], plot["text"], plot.get("who"),
+                   plot.get("face", color), True, kind == "reinforce" or plot.get("quiet", False))
 
     # ---------------------------------------------------------------- 전투
     def _is_strong(self, faction):
@@ -602,6 +611,9 @@ class World:
         if self.winner is not None:
             self.fast = 1
             return
+        if self.hold > 0:                          # 장면이 나오는 동안 시간이 흐르지 않는다
+            self.hold -= dt
+            return
         self.clock += dt
         self.think -= dt
         if self.think <= 0:
@@ -706,7 +718,7 @@ class World:
             "dead": dead[faction], "slain": dead[rival],
             "c": [{"id": c.id, "name": c.name, "x": c.x, "y": c.y, "hq": c.hq, "owner": c.owner,
                    "g": int(c.garrison), "max": c.max_garrison, "alarm": c.alarm > 0} for c in self.cities.values()],
-            "spec": self.spectating(faction), "fast": self.fast, "food": int(self.food[faction]), "ev": events,
+            "hold": self.hold > 0, "spec": self.spectating(faction), "fast": self.fast, "food": int(self.food[faction]), "ev": events,
             "left": int(max(0, C.MATCH_SECONDS - self.clock)), "winner": self.winner,
         }
 

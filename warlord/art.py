@@ -88,6 +88,9 @@ LOOKS = {
     "소비": look("short", weapon="sword", horse=(184, 146, 104)),
 
     # ---- 책사
+    "가후": look("short", helm="scholar", weapon="fan", robe=(88, 96, 150), armor=(130, 140, 170), cape=False),
+    "방통": look("bushy", helm="scholar", weapon="fan", robe=(96, 130, 100), armor=(150, 170, 150), cape=False),
+    "법정": look("short", helm="scholar", weapon="fan", robe=(108, 150, 112), armor=(150, 172, 150), cape=False),
     "손건": look("short", helm="scholar", weapon="fan", robe=(110, 150, 120), armor=(150, 170, 150), cape=False),
     "순욱": look("short", helm="scholar", weapon="fan", robe=(70, 100, 170), armor=(140, 150, 180), cape=False),
     "장소": look("long", beard_c=(206, 200, 188), helm="scholar", weapon="fan", robe=(176, 72, 58), armor=(180, 130, 100), cape=False),

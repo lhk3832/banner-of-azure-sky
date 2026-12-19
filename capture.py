@@ -122,7 +122,12 @@ def burning(w):
     return unit and w.clock > 105 and ((unit.x, unit.y), None)
 
 
-battle("chibi", {"09_march": marching, "10_clash": clash, "11_siege": siege, "16_stratagem": burning})
+def cutscene(w):
+    return w.hold > 0 and w.hold < 1.5 and ((w.capital(w.faction).x, w.capital(w.faction).y), None)
+
+
+battle("chibi", {"09_march": marching, "10_clash": clash, "11_siege": siege, "16_stratagem": burning,
+                 "17_cutscene": cutscene})
 scene("result", {"war": "hanzhong", "won": True, "slain": ["하후연", "장료"], "fallen": ["황충"],
                  "reason": "적의 본진을 차지"}, shot="12_victory")
 scene("result", {"war": "hanzhong", "won": False, "slain": ["서황"],

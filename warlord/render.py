@@ -19,6 +19,16 @@ ROSTER_W = 104
 MINI_W, MINI_H = 100, 60
 
 
+_FACES = {}
+
+
+def once_big(name, faction):
+    key = (name, faction, art.ERA)
+    if key not in _FACES:
+        _FACES[key] = pygame.transform.scale(art.portrait(name, faction), (78, 78))
+    return _FACES[key]
+
+
 class GameView:
     """서버 상태를 받아 부드럽게 움직이도록 보간하고 알림을 관리한다."""
 
@@ -26,6 +36,7 @@ class GameView:
         self.state = None
         self.pos = {}            # 부대 id -> [x, y, 목표 x, 목표 y]
         self.fx = []             # [남은시간, x, y, 나라, 이름]
+        self.cine = None         # 계략 장면: {t, title, text, who, faction, zone}
         self.zones = []          # [남은시간, 전체시간, 종류, x, y, 반지름, 이름]  도술·계략의 효과
         self.log = []            # [문장, 색, 남은시간]
         self.banner = None       # [문장, 색, 남은시간]
@@ -59,16 +70,27 @@ class GameView:
         elif kind == "die":
             self.fx.append([2.4, e[1], e[2], e[3], e[4]])
         elif kind == "fx":
-            _, what, x, y, r, secs, title = e
-            if r:
-                life = max(2.0, min(float(secs), 7.0))
-                self.zones.append([life, life, what, x, y, r, title])
-            self.banner = [title, (255, 214, 120), 3.0]
+            _, what, x, y, r, secs, title, words, who, faction, cine = e
+            life = max(2.0, min(float(secs), 7.0))
+            zone = [life, life, what, x, y, r, title] if r else None
+            if cine and not self.cine:                      # 싸움이 멈추고 장면이 나온 뒤에 효과가 펼쳐진다
+                self.cine = {"t": 0.0, "title": title, "text": words, "who": who, "faction": faction, "zone": zone}
+            else:
+                if zone:
+                    self.zones.append(zone)
+                self.banner = [title, (255, 214, 120), 3.0]
         elif kind == "capture":
             self.banner = [f"{C.FACTION_NAMES[e[3]]}, {e[4]} 점령!", shade(C.FACTION_COLORS[e[3]], 1.6), 2.6]
 
     def update(self, dt):
         self.clock += dt
+        if self.cine:
+            self.cine["t"] += dt
+            if self.cine["zone"] and self.cine["t"] >= 2.4:
+                self.zones.append(self.cine["zone"])
+                self.cine["zone"] = None
+            if self.cine["t"] >= 3.0:
+                self.cine = None
         k = 1 - math.exp(-dt * 9)
         for uid, p in self.pos.items():
             tx, ty = p[2], p[3]
@@ -297,6 +319,7 @@ class Renderer:
             self._help(surface)
         self._spectate(surface, state, ui)
         self._banners(surface, view, state, me)
+        self._cinematic(surface, view)
 
     def _territory(self, surface, city, clock):
         sx, sy = self.screen_of(city["x"], city["y"])
@@ -462,6 +485,42 @@ class Renderer:
                     pygame.draw.ellipse(layer, (*color, int(120 * fade * (1 - beat))),
                                         (w / 2 - ring, h / 2 - ring * 0.65, ring * 2, ring * 1.3), 1)
             surface.blit(layer, (sx - w // 2, sy - h // 2))
+
+    def _cinematic(self, surface, view):
+        """계략·필살기 장면: 화면이 흐려지고 컷인이 나온 뒤, 효과가 펼쳐지고 다시 전장으로 돌아간다."""
+        c = view.cine
+        if not c:
+            return
+        t = c["t"]
+        blur = min(1.0, t / 0.4) if t < 2.3 else max(0.0, 1 - (t - 2.3) / 0.5)
+        if blur > 0:
+            small = pygame.transform.smoothscale(surface, (W // 7, H // 7))
+            soft = pygame.transform.smoothscale(small, (W, H))
+            soft.set_alpha(int(255 * blur))
+            surface.blit(soft, (0, 0))
+            dim = pygame.Surface((W, H))
+            dim.fill((12, 8, 24))
+            dim.set_alpha(int(120 * blur))
+            surface.blit(dim, (0, 0))
+        if not 0.3 <= t < 2.6:
+            return
+        slide = min(1.0, (t - 0.3) / 0.3) if t < 2.2 else max(0.0, 1 - (t - 2.2) / 0.4)
+        color = shade(C.FACTION_COLORS[c["faction"]], 1.5)
+        band = pygame.Rect(0, 112, W, 120)
+        veil = pygame.Surface(band.size, pygame.SRCALPHA)
+        veil.fill((16, 10, 22, int(220 * slide)))
+        surface.blit(veil, band.topleft)
+        pygame.draw.line(surface, color, (0, band.top), (int(W * slide), band.top), 3)
+        pygame.draw.line(surface, color, (W - int(W * slide), band.bottom), (W, band.bottom), 3)
+        off = int((1 - slide) * -260)
+        if c["who"]:
+            face = once_big(c["who"], c["faction"])
+            surface.blit(face, (34 + off, band.centery - face.get_height() // 2))
+            text(surface, c["who"], (34 + off + face.get_width() // 2, band.bottom - 12), GOLD, 2, anchor="center")
+        x = 190 - off // 2
+        text(surface, c["title"], (x + int((1 - slide) * 300), band.top + 14), (255, 226, 130), 3)
+        for i, line in enumerate(wrap(c["text"], W - x - 30)[:3]):
+            text(surface, line, (x + int((1 - slide) * 300), band.top + 66 + i * 16), CREAM)
 
     def _combat(self, surface, view, state):
         for a in state["a"]:

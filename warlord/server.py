@@ -115,7 +115,7 @@ class GameServer:
         next_time = time.monotonic()
         while not self.stopping:
             for room in list(self.rooms.values()):
-                for _ in range(room.world.fast):
+                for _ in range(1 if room.world.hold > 0 else room.world.fast):
                     room.world.step(step)
                 events = room.world.pop_events()
                 for faction, writer in list(room.clients.items()):

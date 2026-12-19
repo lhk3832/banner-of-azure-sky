@@ -200,7 +200,8 @@ class WarTest(unittest.TestCase):
         world = World("yellow", C.SHU, seed=1)
         world.humans.add(C.SHU)
         before = len(world.alive_armies(world.foe))
-        run(world, 115)
+        while world.clock < 112:
+            world.step()
         self.assertEqual(len(world.alive_armies(world.foe)), before + 2)
         self.assertTrue(any(e[0] == "fx" for e in [e for e in world.pop_events()] + [["fx"]]))
 
@@ -211,6 +212,11 @@ class WarTest(unittest.TestCase):
         run(world, 3)
         burning = [a for a in world.alive_armies(C.WEI) if world._on(a, "burn")]
         self.assertTrue(burning)
+        self.assertGreater(world.hold, 0)             # 장면이 나오는 동안 싸움이 멈춘다
+        clock = world.clock
+        run(world, 1)
+        self.assertEqual(world.clock, clock)
+        run(world, 3)
         out = burning[0]
         place(out, 900, 900)                       # 성 밖에서는 병력을 채우지 못해 그대로 타들어 간다
         out.troops = 4000
@@ -223,6 +229,8 @@ class WarTest(unittest.TestCase):
         world.humans.update(world.sides)
         world.clock = 74.5
         run(world, 3)
+        event = next(e for e in world.pop_events() if e[0] == "fx")
+        self.assertEqual((event[8], event[10]), ("제갈량", True))
         self.assertTrue(any(world._on(a, "burn") for a in world.alive_armies(C.WEI)))
         self.assertFalse(any(world._on(a, "burn") for a in world.alive_armies(C.SHU)))
 
@@ -241,7 +249,7 @@ class WarTest(unittest.TestCase):
         foes = [a for a in world.armies.values() if a.team == world.foe][:3]
         for a in foes:
             place(a, fei.x + 30, fei.y)
-        run(world, 2)
+        run(world, 6)
         self.assertTrue(all(world._on(a, "stun") for a in foes))
         x = foes[0].x
         foes[0].path = [(x + 200, foes[0].y)]
@@ -311,7 +319,7 @@ class UnlockTest(unittest.TestCase):
             main = [w for w in wars if not C.WARS[w].get("extra")]
             side = [w for w in wars if C.WARS[w].get("extra")]
             self.assertEqual(main[0], "yellow")
-            for group in (main[2:], side):
+            for group in (main[1:], side):
                 years = [C.WARS[w]["year"] for w in group]
                 self.assertEqual(years, sorted(years))
             for count, war_id in enumerate(wars, 1):
@@ -334,7 +342,7 @@ class UnlockTest(unittest.TestCase):
                 campaign.finish(war_id, True, [])
             self.assertTrue(campaign.story_done())
             self.assertFalse(campaign.unified())
-        self.assertEqual(C.wars_for(C.SHU)[1], "bowang")
+        self.assertEqual(C.wars_for(C.SHU)[:2], ["yellow", "sishui"])        # 앞선 싸움이 먼저 열린다
 
     def test_already_cleared_wars_stay_open(self):
         campaign = Campaign()
