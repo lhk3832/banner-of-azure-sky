@@ -103,6 +103,8 @@ class GameServer:
             world.order_city(faction, army, str(msg.get("v")))
         elif kind == "army":
             world.order_army(faction, army, int(msg.get("v", 0)))
+        elif kind == "help":
+            world.order_help(faction, army, int(msg.get("v", 0)))
         elif kind == "recall":
             world.recall(faction, army)
         elif kind == "stop":

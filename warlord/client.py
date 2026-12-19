@@ -141,8 +141,12 @@ class Battle(scenes.Scene):
         elif kind == "army":
             if value["f"] == self.faction:
                 self.select(value["id"])
-            elif value["tm"] == self.faction:
-                self.view.say(f"{value['n']}의 군은 같은 편이다. 스스로 싸운다.", GOLD, 2.0)
+            elif value["tm"] == self.faction:                    # 같은 편 동맹군을 누르면 돕는다
+                if not self.selected:
+                    self.view.say("먼저 도울 우리 장수를 고르십시오.", GOLD, 2.0)
+                elif self.command("help", v=value["id"]):
+                    self.note("move")
+                    self.view.say(f"{value['n']}를 돕는다.", GREEN, 1.6)
             elif self.command("army", v=value["id"]):
                 self.note("attack")
         elif kind == "city":

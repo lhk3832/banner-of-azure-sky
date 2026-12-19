@@ -472,6 +472,8 @@ class Renderer:
         if a["order"] and a["order"][0] == "city" and a["move"]:
             city = next(c for c in state["c"] if c["id"] == a["order"][1])
             return ("귀환" if city["owner"] == a["f"] else "공략"), GOLD
+        if a["order"] and a["order"][0] == "help":
+            return "지원", GREEN
         if a["move"]:
             return "진군", GOLD
         if a["home"]:
@@ -578,7 +580,7 @@ class Renderer:
             pygame.draw.rect(surface, GOLD, (W - ROSTER_W - 4, TOP + 1, ROSTER_W + 4, 33 * len(view.state["roster"]) + 2), 2)
 
     def _help(self, surface):
-        lines = ["장수 선택 : 클릭 / 1~8", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭", "R 귀환   X 정지",
+        lines = ["장수 선택 : 클릭 / 1~8", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭", "지원 : 동맹군 부대 클릭", "R 귀환   X 정지   F 빠르게",
                  "Space : 선택한 장수 보기", "WASD·방향키·우클릭 끌기 : 화면", "창병 > 기병 > 궁병 > 창병",
                  "Enter 채팅   F12 화면 저장", "F1 가르침   H 닫기", "Esc 두 번 : 퇴각"]
         box = pygame.Rect(6, TOP + 6, 196, 30 + len(lines) * 15)

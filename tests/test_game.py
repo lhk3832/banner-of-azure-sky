@@ -182,6 +182,20 @@ class WarTest(unittest.TestCase):
         self.assertEqual(world.winner, world.foe)
         self.assertEqual(world.fast, 1)
 
+    def test_help_an_ally_then_fight_its_foe(self):
+        world = World("yellow", C.SHU, seed=1)
+        world.humans.add(C.SHU)
+        guan = army(world, "관우")
+        ally = army(world, "황보숭")
+        self.assertFalse(world.order_help(C.SHU, guan.id, army(world, "장비").id + 999))
+        self.assertTrue(world.order_help(C.SHU, guan.id, ally.id))
+        self.assertEqual(guan.order, ("help", ally.id))
+        run(world, 15)
+        self.assertLess(math.hypot(guan.x - ally.x, guan.y - ally.y), 160)
+        self.assertTrue(guan.help == ally.id)
+        world.order_move(C.SHU, guan.id, 300, 400)
+        self.assertIsNone(guan.help)
+
     def test_time_limit_judges_by_forts(self):
         world = quiet_world()
         world.cities["fm"].owner = C.SHU

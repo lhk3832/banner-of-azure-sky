@@ -42,6 +42,7 @@ class Army:
         self.order = None            # None, ("move", 칸), ("city", id), ("army", id)
         self.fighting = None         # 지금 싸우는 상대의 (x, y)
         self.face = 1                # 1 오른쪽, -1 왼쪽
+        self.help = None             # 돕고 있는 같은 편 장수의 id (눈앞의 적을 물리친 뒤에도 곁으로 돌아간다)
         self.auto = False            # 명령 없이 스스로 적에게 달려드는 중
         self.repath = 0.0
 
@@ -144,8 +145,25 @@ class World:
         army.auto = False
         return True
 
+    def _own_order(self, army):
+        if not self.auto_run:                      # 군주가 직접 내린 명령은 '돕기'를 끝낸다
+            army.help = None
+
+    def order_help(self, faction, army_id, ally_id):
+        """같은 편 장수 곁으로 가서 그를 위협하는 적을 물리친다."""
+        army = self._mine(faction, army_id)
+        ally = self.armies.get(ally_id)
+        if not army or not ally or not ally.alive or ally.team != army.team or ally.id == army.id:
+            return False
+        if not self._set_path(army, ally.cell):
+            return False
+        army.order, army.help, army.repath = ("help", ally.id), ally.id, 1.0
+        return True
+
     def order_move(self, faction, army_id, x, y):
         army = self._mine(faction, army_id)
+        if army:
+            self._own_order(army)
         if not army or not (math.isfinite(x) and math.isfinite(y)):
             return False
         cell = self.map.nearest_passable(*tilemap.cell_at(x, y))
@@ -160,6 +178,7 @@ class World:
         city = self.cities.get(city_id)
         if not army or not city:
             return False
+        self._own_order(army)
         cell = city.cell
         if city.owner == faction:                  # 아군 성이면 성문 앞 자기 자리로
             cell = self.camp(city, [a.id for a in self.armies.values() if a.team == faction].index(army.id))
@@ -173,6 +192,7 @@ class World:
         target = self.armies.get(target_id)
         if not army or not target or not target.alive or target.team == faction:
             return False
+        self._own_order(army)
         if not self._set_path(army, target.cell):
             return False
         army.order = ("army", target.id)
@@ -190,7 +210,7 @@ class World:
         army = self._mine(faction, army_id)
         if not army:
             return False
-        army.path, army.order, army.auto = [], None, False
+        army.path, army.order, army.auto, army.help = [], None, False, None
         return True
 
     def nearest_city(self, army, faction):
@@ -283,6 +303,18 @@ class World:
 
     # ---------------------------------------------------------------- 이동
     def _march(self, army, dt):
+        if army.order and army.order[0] == "help":
+            ally = self.armies.get(army.order[1])
+            if not ally or not ally.alive:
+                army.order, army.path, army.help = None, [], None
+                return
+            if dist(army.x, army.y, ally.x, ally.y) <= 48:
+                army.path = []                     # 곁에 닿았다. 서서 지킨다
+            else:
+                army.repath -= dt
+                if army.repath <= 0 or not army.path:
+                    army.repath = 1.0
+                    self._set_path(army, ally.cell)
         if army.order and army.order[0] == "army":
             target = self.armies.get(army.order[1])
             if not target or not target.alive:
@@ -321,17 +353,27 @@ class World:
             target = self.armies.get(army.order[1]) if army.order and army.order[0] == "army" else None
             if not target or not target.alive or dist(army.x, army.y, target.x, target.y) > C.CHASE_LIMIT:
                 army.path, army.order, army.auto = [], None, False
+                ally = self.armies.get(army.help) if army.help else None
+                if ally and ally.alive:                # 적을 물리쳤으니 다시 곁으로
+                    self.order_help(army.team, army.id, ally.id)
             return
         if ai:
             if army.troops < army.max_troops * C.RETREAT_AT or (army.order and army.order[0] == "army"):
                 return
             sight = C.SIGHT_AI
+        elif army.order and army.order[0] == "help":
+            sight = C.SIGHT_IDLE
         elif army.order is None and not army.path:
             sight = C.SIGHT_IDLE
         else:
             return
         near = [a for a in self.alive_armies() if a.team != army.team
                 and dist(army.x, army.y, a.x, a.y) <= sight]
+        if army.order and army.order[0] == "help":      # 돕는 동안은 동료를 위협하는 적도 본다
+            buddy = self.armies.get(army.order[1])
+            if buddy and buddy.alive:
+                near += [a for a in self.alive_armies() if a.team != army.team and a not in near
+                         and dist(buddy.x, buddy.y, a.x, a.y) <= sight]
         if not near:
             return
         target = min(near, key=lambda a: dist(army.x, army.y, a.x, a.y))
