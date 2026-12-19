@@ -154,6 +154,11 @@ class Battle(scenes.Scene):
                 self.note("move")
 
     def act(self, name):
+        state = self.view.state
+        if name == "fast":
+            if state and state.get("spec"):
+                self.conn.send({"t": "fast", "on": state["fast"] == 1})
+            return
         if name == "recall":
             if self.command("recall"):
                 self.note("recall")
@@ -241,6 +246,8 @@ class Battle(scenes.Scene):
             self.act("recall")
         elif code == pygame.KSCAN_X:
             self.act("stop")
+        elif code == pygame.KSCAN_F:
+            self.act("fast")
 
     # ------------------------------------------------------------ 진행
     def finish(self, winner, reason):

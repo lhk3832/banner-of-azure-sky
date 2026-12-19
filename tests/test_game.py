@@ -165,6 +165,23 @@ class WarTest(unittest.TestCase):
         world.step()
         self.assertEqual(world.winner, C.WEI)
 
+    def test_allies_keep_fighting_after_own_generals_fall(self):
+        world = World("yellow", C.SHU, seed=1)
+        world.humans.add(C.SHU)
+        for unit in world.armies.values():
+            if unit.faction == C.SHU:
+                unit.alive = False
+        world.step()
+        self.assertIsNone(world.winner)
+        self.assertTrue(world.snapshot(C.SHU, [])["spec"])
+        world.set_fast(C.SHU, True)
+        self.assertEqual(world.fast, 4)
+        for unit in world.armies.values():
+            unit.alive = False
+        world.step()
+        self.assertEqual(world.winner, world.foe)
+        self.assertEqual(world.fast, 1)
+
     def test_time_limit_judges_by_forts(self):
         world = quiet_world()
         world.cities["fm"].owner = C.SHU

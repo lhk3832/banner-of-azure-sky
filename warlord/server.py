@@ -91,6 +91,9 @@ class GameServer:
             if text:
                 world.events.append(["chat", C.LORD_NAMES[faction], faction, text])
             return
+        if kind == "fast":
+            world.set_fast(faction, bool(msg.get("on")))
+            return
         army = int(msg.get("a", 0))
         if kind == "move":
             x, y = float(msg.get("x", math.nan)), float(msg.get("y", math.nan))
@@ -110,7 +113,8 @@ class GameServer:
         next_time = time.monotonic()
         while not self.stopping:
             for room in list(self.rooms.values()):
-                room.world.step(step)
+                for _ in range(room.world.fast):
+                    room.world.step(step)
                 events = room.world.pop_events()
                 for faction, writer in list(room.clients.items()):
                     if writer.is_closing() or writer.transport.get_write_buffer_size() > MAX_BACKLOG:

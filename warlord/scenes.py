@@ -308,7 +308,7 @@ class Base(Scene):
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for name, x, y in self.people():
                 if pygame.Rect(x - 20, y - 66, 40, 70).collidepoint(e.pos):
-                    line = GENERAL_LINES.get(name) or f"{name}: 주공의 명을 기다리고 있습니다."
+                    line = GENERAL_LINES.get(name) or "주공의 명을 기다리고 있습니다."
                     if name == self.advisor:
                         line = self.greeting
                     elif name == C.LORD_NAMES[self.faction]:

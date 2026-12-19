@@ -284,6 +284,7 @@ class Renderer:
             self._tutorial(surface, view, tutorial, me)
         elif ui.get("help"):
             self._help(surface)
+        self._spectate(surface, state, ui)
         self._banners(surface, view, state, me)
 
     def _territory(self, surface, city, clock):
@@ -586,6 +587,19 @@ class Renderer:
         text(surface, "조작법", (box.centerx, box.y + 12), GOLD, anchor="center")
         for i, line in enumerate(lines):
             text(surface, line, (box.x + 10, box.y + 24 + i * 15), CREAM)
+
+    def _spectate(self, surface, state, ui):
+        """군주의 장수가 모두 쓰러졌지만 동맹군이 남았을 때: 그냥 지켜보거나 빠르게 돌려 결과를 본다."""
+        if not state.get("spec"):
+            return
+        box = pygame.Rect(W // 2 - 150, H - 62, 300, 52)
+        panel(surface, box)
+        self.blocks.append(box)
+        text(surface, "장수가 모두 쓰러졌습니다. 동맹군의 싸움을 지켜봅니다.", (box.centerx, box.y + 10), CREAM, anchor="center")
+        rect = pygame.Rect(box.centerx - 60, box.y + 22, 120, 24)
+        word = "보통 속도 F" if state["fast"] > 1 else "빠르게 보기 F"
+        button(surface, rect, word, rect.collidepoint(ui.get("mouse", (-1, -1))))
+        self.buttons["fast"] = rect
 
     def _banners(self, surface, view, state, me):
         winner = state["winner"]

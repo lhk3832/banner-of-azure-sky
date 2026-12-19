@@ -75,6 +75,7 @@ class World:
         self.think = 0.0
         self.watch = 0.0
         self.winner = None
+        self.fast = 1                               # 지켜보기 배속 (군주의 장수가 모두 쓰러진 뒤에만)
         self.auto_run = False                       # 한 틱 안에서는 AI 가 같은 편 동맹군도 부린다
 
         specs = [("hq0", war["hq"][faction], C.HQ_CELLS[0], faction, True),
@@ -276,6 +277,7 @@ class World:
     def _win(self, faction, reason):
         if self.winner is None:
             self.winner = faction
+            self.fast = 1
             self.events.append(["victory", faction, reason])
             self.announce(f"{C.FACTION_NAMES[faction]}의 승리! ({reason})", faction)
 
@@ -406,6 +408,7 @@ class World:
 
     def _step(self, dt):
         if self.winner is not None:
+            self.fast = 1
             return
         self.clock += dt
         self.think -= dt
@@ -455,7 +458,7 @@ class World:
                     self.food[faction] -= gain
 
         if self.winner is None:
-            if not any(a.faction == self.faction for a in self.alive_armies(self.faction)):
+            if not self.alive_armies(self.faction):
                 self._win(self.foe, "아군의 장수가 모두 쓰러짐")
             elif self.clock >= C.MATCH_SECONDS:
                 def score(f):
@@ -464,6 +467,14 @@ class World:
                             sum(a.troops for a in self.alive_armies(f)))
 
                 self._win(max(self.sides, key=score), "해가 저물어 판정")
+
+    def spectating(self, faction):
+        """군주의 장수는 모두 쓰러졌지만 같은 편 동맹군이 아직 싸우는 중."""
+        return (self.winner is None and not any(a.faction == faction for a in self.alive_armies(faction))
+                and bool(self.alive_armies(faction)))
+
+    def set_fast(self, faction, on):
+        self.fast = 4 if on and self.spectating(faction) else 1
 
     # ---------------------------------------------------------------- 스냅샷
     def pop_events(self):
@@ -491,6 +502,6 @@ class World:
             "dead": dead[faction], "slain": dead[rival],
             "c": [{"id": c.id, "name": c.name, "x": c.x, "y": c.y, "hq": c.hq, "owner": c.owner,
                    "g": int(c.garrison), "max": c.max_garrison, "alarm": c.alarm > 0} for c in self.cities.values()],
-            "food": int(self.food[faction]), "ev": events,
+            "spec": self.spectating(faction), "fast": self.fast, "food": int(self.food[faction]), "ev": events,
             "left": int(max(0, C.MATCH_SECONDS - self.clock)), "winner": self.winner,
         }
