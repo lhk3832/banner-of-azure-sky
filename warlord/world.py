@@ -86,10 +86,7 @@ class World:
             home = self.capital(side)
             for i, spec in enumerate(generals):
                 x, y = tilemap.center(*self.camp(home, i))
-                army = self.armies[uid] = Army(uid, spec, side, x, y)
-                if side == self.foe:
-                    army.max_troops = int(army.max_troops * war.get("weary", {}).get(side, 1.0))
-                    army.troops = float(army.max_troops)
+                self.armies[uid] = Army(uid, spec, side, x, y)
                 uid += 1
 
     def camp(self, city, index):
