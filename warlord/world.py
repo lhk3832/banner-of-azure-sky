@@ -449,12 +449,22 @@ class World:
             return True
         return False
 
+    def _can_refill(self, team):
+        """군량이 남아 있어야 성에서 병력을 채울 수 있다. 바닥나면 물러나 봐야 소용없으니 끝까지 싸운다."""
+        return self.food[team] > 200
+
+    def label(self, team):
+        """동맹군이 함께 싸우는 편은 이름 대신 '아군'(상대편은 '적군')이라 부른다."""
+        if len(self.members.get(team, ())) > 1:
+            return "아군" if team == self.faction else "적군"
+        return C.FACTION_NAMES[team]
+
     def _capture(self, city, faction):
         lost_hq = city.hq and city.owner != faction
         city.owner = faction
         city.garrison = float(C.CAPTURED_GARRISON)
-        self.events.append(["capture", round(city.x), round(city.y), faction, city.name])
-        self.announce(f"{josa(C.FACTION_NAMES[faction], '이', '가')} {josa(city.name, '을', '를')} 차지했다!", faction)
+        self.events.append(["capture", round(city.x), round(city.y), faction, city.name, self.label(faction)])
+        self.announce(f"{josa(self.label(faction), '이', '가')} {josa(city.name, '을', '를')} 차지했다!", faction)
         for army in self.alive_armies(faction):
             if army.order == ("city", city.id):
                 self.order_city(faction, army.id, city.id)        # 빼앗은 성의 문 앞으로
@@ -466,7 +476,7 @@ class World:
             self.winner = faction
             self.fast = 1
             self.events.append(["victory", faction, reason])
-            self.announce(f"{C.FACTION_NAMES[faction]}의 승리! ({reason})", faction)
+            self.announce(f"{self.label(faction)}의 승리! ({reason})", faction)
 
     # ---------------------------------------------------------------- 이동
     def _march(self, army, dt):
@@ -527,7 +537,7 @@ class World:
                     self.order_help(army.team, army.id, ally.id)
             return
         if ai:
-            if army.troops < army.max_troops * C.RETREAT_AT or (army.order and army.order[0] == "army"):
+            if (army.troops < army.max_troops * C.RETREAT_AT and self._can_refill(army.team)) or (army.order and army.order[0] == "army"):
                 return
             sight = C.SIGHT_AI
         elif army.order and army.order[0] == "help":
@@ -561,7 +571,7 @@ class World:
         armies = [a for a in self.alive_armies(faction) if a.faction not in self.humans]
         free = []
         for army in armies:
-            if army.troops < army.max_troops * C.RETREAT_AT:
+            if army.troops < army.max_troops * C.RETREAT_AT and self._can_refill(faction):
                 home = self.nearest_city(army, faction)
                 if home:
                     self._send(army, home)

@@ -601,6 +601,25 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(record, {"cleared": BEFORE_HANZHONG + ["hanzhong"], "slain": ["조진"]})
 
 
+    def test_no_retreat_when_food_runs_out(self):
+        """군량이 바닥나면 성으로 물러나 봐야 채울 수 없으니 AI 부대가 끝까지 싸운다."""
+        world = World("sishui", C.SHU, seed=1)
+        world.food[C.SHU] = 0.0
+        army = next(a for a in world.alive_armies(C.SHU))
+        army.troops = army.max_troops * 0.2
+        self.assertFalse(world._can_refill(C.SHU))
+        world.food[C.SHU] = 5000.0
+        self.assertTrue(world._can_refill(C.SHU))
+
+    def test_capture_label_with_allies(self):
+        world = World("yellow", C.SHU, seed=1)
+        self.assertGreater(len(world.members[world.faction]), 1)
+        self.assertEqual(world.label(world.faction), "아군")
+        self.assertEqual(world.label(world.foe), "적군" if len(world.members[world.foe]) > 1 else C.FACTION_NAMES[world.foe])
+        solo = World("changban", C.SHU, seed=1)
+        self.assertEqual(solo.label(solo.faction), C.FACTION_NAMES[C.SHU])
+
+
 if __name__ == "__main__":
     unittest.main()
 

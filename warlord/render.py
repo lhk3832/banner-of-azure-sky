@@ -81,7 +81,7 @@ class GameView:
                     self.zones.append(zone)
                 self.banner = [title, (255, 214, 120), 3.0]
         elif kind == "capture":
-            self.banner = [f"{C.FACTION_NAMES[e[3]]}, {e[4]} 점령!", shade(C.FACTION_COLORS[e[3]], 1.6), 2.6]
+            self.banner = [f"{e[5] if len(e) > 5 else C.FACTION_NAMES[e[3]]}, {e[4]} 점령!", shade(C.FACTION_COLORS[e[3]], 1.6), 2.6]
 
     def update(self, dt):
         self.clock += dt
