@@ -315,6 +315,7 @@ class Renderer:
 
         self.blocks, self.buttons = [], {}
         self._top_bar(surface, state, me, ui)
+        self._status(surface, state)
         self._roster(surface, state, me, selected)
         self._selected_panel(surface, state, me, selected, ui)
         self._minimap(surface, view, state, me, tutorial)
@@ -552,24 +553,29 @@ class Renderer:
         text(surface, f"{C.FACTION_HANJA[me]} {C.LORD_NAMES[me]}", (8, 9), GOLD, anchor="midleft")
         text(surface, war["name"], (86, 9), CREAM, anchor="midleft")
         held = sum(c["owner"] == me for c in state["c"])
-        text(surface, f"군량 {state['food']:,}", (220, 9), CREAM, anchor="midleft")
-        text(surface, f"성 {held}/{len(state['c'])}", (312, 9), CREAM, anchor="midleft")
+        text(surface, f"성 {held}/{len(state['c'])}", (230, 9), CREAM, anchor="midleft")
         foe = state["foe"]
         alive = sum(a["tm"] == foe for a in state["a"])
-        text(surface, f"적 {C.FACTION_NAMES[foe]} · 장수 {alive}", (380, 9), shade(C.FACTION_COLORS[foe], 1.7),
+        text(surface, f"적 {C.FACTION_NAMES[foe]} · 장수 {alive}", (310, 9), shade(C.FACTION_COLORS[foe], 1.7),
              anchor="midleft")
-        left = state["left"]
-        text(surface, f"남은 {left // 60}:{left % 60:02d}", (W - 8, 9), CREAM, anchor="midright")
-        if state.get("solo"):                                  # 혼자 하는 싸움: 멈춤·배속
-            mouse = ui.get("mouse", (-1, -1))
-            for i, (key, label) in enumerate((("pause", "재개 P" if state["pause"] else "멈춤 P"),
-                                              ("fast", "보통 F" if state["fast"] > 1 else "빨리 F"))):
-                rect = pygame.Rect(461 + i * 58, 1, 56, TOP - 2)
-                button(surface, rect, label, rect.collidepoint(mouse),
-                       "green" if (state["pause"] if key == "pause" else state["fast"] > 1) else "red")
-                self.buttons[key] = rect
+        if state.get("solo"):                                  # 혼자 하는 싸움: 빨리 감기 (멈춤은 Space)
+            rect = pygame.Rect(W - 62, 1, 58, TOP - 2)
+            on = state["fast"] > 1
+            button(surface, rect, "보통 F" if on else "빨리 F", rect.collidepoint(ui.get("mouse", (-1, -1))),
+                   "green" if on else "red")
+            self.buttons["fast"] = rect
         if state.get("pause"):
             text(surface, "일시 정지", (W // 2, H // 2 - 60), GOLD, 3, anchor="center")
+            text(surface, "Space 로 다시 시작", (W // 2, H // 2 - 36), CREAM, anchor="center")
+
+    def _status(self, surface, state):
+        """남은 시간과 군량은 화면 아래에 적는다."""
+        left = state["left"]
+        box = pygame.Rect(W - 176, H - 22, 172, 18)
+        panel(surface, box)
+        self.blocks.append(box)
+        text(surface, f"남은 {left // 60}:{left % 60:02d}", (box.x + 8, box.centery), CREAM, anchor="midleft")
+        text(surface, f"군량 {state['food']:,}", (box.right - 8, box.centery), CREAM, anchor="midright")
 
     def _state_word(self, a, state):
         if a["fight"]:
@@ -686,7 +692,7 @@ class Renderer:
 
     def _help(self, surface):
         lines = ["장수 선택 : 클릭 / 1~8", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭", "지원 : 동맹군 부대 클릭", "R 귀환   X 정지   F 빠르게",
-                 "Space : 선택한 장수 보기", "WASD·방향키·우클릭 끌기 : 화면", "창병 > 기병 > 궁병 > 창병",
+                 "Space : 일시 정지   C : 선택한 장수 보기", "WASD·방향키·우클릭 끌기 : 화면", "창병 > 기병 > 궁병 > 창병",
                  "Enter 채팅   F12 화면 저장", "F1 가르침   H 닫기", "Esc 두 번 : 퇴각"]
         box = pygame.Rect(6, TOP + 6, 196, 30 + len(lines) * 15)
         panel(surface, box)

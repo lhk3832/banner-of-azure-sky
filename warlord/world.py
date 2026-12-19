@@ -694,11 +694,7 @@ class World:
             city.alarm = max(0.0, city.alarm - dt)
             besiegers = [a for a in self.alive_armies() if a.team != city.owner
                          and a.fighting == (city.x, city.y)]
-            if besiegers:
-                fire = (C.HQ_FIRE if city.hq else C.FORT_FIRE) / len(besiegers)
-                for army in besiegers:
-                    self._hurt(army, fire * dt)
-            elif city.alarm <= 0:
+            if not besiegers and city.alarm <= 0:             # 성은 공격하지 못한다. 맞고만 있다가 조용하면 회복한다
                 city.garrison = min(city.max_garrison, city.garrison + C.GARRISON_REGEN * dt)
 
         for faction in self.sides:

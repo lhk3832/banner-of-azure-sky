@@ -249,6 +249,8 @@ class Battle(scenes.Scene):
             if a:
                 self.select(a["id"], look=True)
         elif code == pygame.KSCAN_SPACE:
+            self.act("pause")
+        elif code == pygame.KSCAN_C:
             if self.army(self.selected):
                 self.renderer.look_at(*self.view.pos[self.selected][:2])
         elif code == pygame.KSCAN_R:
@@ -257,8 +259,6 @@ class Battle(scenes.Scene):
             self.act("stop")
         elif code == pygame.KSCAN_F:
             self.act("fast")
-        elif code == pygame.KSCAN_P:
-            self.act("pause")
 
     # ------------------------------------------------------------ 진행
     def finish(self, winner, reason):

@@ -666,8 +666,6 @@ HQ_GARRISON = 24000
 FORT_GARRISON = 2600
 CAPTURED_GARRISON = 1200
 GARRISON_REGEN = 12.0       # 초당
-HQ_FIRE = 300.0             # 성이 공격자에게 주는 초당 피해
-FORT_FIRE = 70.0
 WALL_DEF = 0.65             # 성 안의 부대가 받는 피해 배율
 
 FOOD_PER_ARMY = 2500        # 시작 군량 = 편의 부대 수 x 이 값. 전쟁 중에는 늘지 않는다
