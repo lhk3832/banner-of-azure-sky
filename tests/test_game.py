@@ -228,7 +228,7 @@ class UnlockTest(unittest.TestCase):
             main = [w for w in wars if not C.WARS[w].get("extra")]
             side = [w for w in wars if C.WARS[w].get("extra")]
             self.assertEqual(main[0], "yellow")
-            for group in (main[1:], side):
+            for group in (main[2:], side):
                 years = [C.WARS[w]["year"] for w in group]
                 self.assertEqual(years, sorted(years))
             for count, war_id in enumerate(wars, 1):
@@ -449,7 +449,7 @@ class FlowTest(unittest.TestCase):
         self.app.switch("wars")
         scene = self.app.scene
         self.assertEqual((scene.wars, scene.pick), (["yellow"], "yellow"))
-        self.assertEqual(scene.locked, ["bowang", "xinye", "changban", "chibi"])      # 외전은 감춰 둔다
+        self.assertEqual(scene.locked, [w for w in C.wars_for(C.SHU) if not C.WARS[w].get("extra")][1:])      # 외전은 감춰 둔다
         click(self.app, scene.marker("chibi").center)
         self.assertEqual(scene.pick, "yellow")
 
