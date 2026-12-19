@@ -9,8 +9,9 @@ import random
 import pygame
 
 from . import art
+from . import cinema
 from . import config as C
-from .pixel import CREAM, GOLD, H, INK, W, gradient, panel, shade, text
+from .pixel import CREAM, GOLD, H, INK, MUTED, W, gradient, panel, shade, text
 
 GY = 282                                          # 두 장수가 선 발밑 높이
 LEFT_X, RIGHT_X = 215, 425
@@ -372,6 +373,14 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
             mask = pygame.mask.from_surface(img).to_surface(setcolor=(255, 255, 255, int(120 * flash[who])),
                                                             unsetcolor=(0, 0, 0, 0))
             surface.blit(mask, (x - img.get_width() // 2, y))
+        if last and last.get("skill") and last["who"] == who and since < 1.0:      # 필살기를 쓰는 장수를 감싸는 기운
+            tone = cinema.AURA[cinema.style_of(d["sc"][who] or "rage")]
+            pulse = abs(math.sin(since * 9))
+            cinema.glow(surface, (int(x), int(y + img.get_height() // 2)), 96, tone, int(120 + 80 * pulse))
+        if last and last["kind"] == "stunned" and last["who"] == who and since < 1.0:    # 얼어붙은 장수 머리 위의 별
+            for k in range(3):
+                ang = since * 8 + k * math.tau / 3
+                pygame.draw.rect(surface, (255, 236, 120), (x + math.cos(ang) * 30, y + 10 + math.sin(ang) * 8, 5, 5))
         if d["guard"][who] or (last and last["kind"] == "guard" and last["who"] == who and since < 0.9):
             ring = pygame.Surface((150, 150), pygame.SRCALPHA)
             pygame.draw.circle(ring, (130, 200, 255, 90), (75, 75), 70)
@@ -379,7 +388,21 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
             surface.blit(ring, (x - 75, y + img.get_height() // 2 - 75))
 
     # 부딪치는 불꽃과 글자
-    if last and since < 0.9 and last["kind"] != "guard":
+    if last and since < 1.0 and last.get("burn"):
+        bx = (LEFT_X if last["who"] == 0 else RIGHT_X)
+        text(surface, f"화염 -{last['burn']}", (bx, GY - 150 - int(p * 14)), (255, 150, 70), 2, anchor="center")
+    if last and since < 1.0 and last.get("skill"):
+        tone = cinema.AURA[cinema.style_of(d["sc"][last["who"]] or "rage")]
+        bar = pygame.Surface((W, 28), pygame.SRCALPHA)
+        bar.fill((10, 8, 18, 170))
+        surface.blit(bar, (0, 68))
+        pygame.draw.line(surface, tone, (0, 68), (W, 68), 2)
+        pygame.draw.line(surface, tone, (0, 95), (W, 95), 2)
+        text(surface, f"필살기  {last['skill']}", (W // 2, 82), shade(tone, 1.25), 2, anchor="center")
+    if last and since < 0.9 and last["kind"] in ("stunned", "burned"):
+        x = (LEFT_X if last["who"] == 0 else RIGHT_X)
+        text(surface, "기절!" if last["kind"] == "stunned" else "쓰러진다…", (x, GY - 140 - int(p * 16)), (255, 236, 120), 2, anchor="center")
+    elif last and since < 0.9 and last["kind"] != "guard":
         a, b = last["who"], 1 - last["who"]
         bx = (LEFT_X if b == 0 else RIGHT_X) + offs[b]
         if last["hit"] and 0.3 < p < 0.8:
@@ -392,19 +415,19 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
             pygame.draw.circle(surface, (255, 255, 230), (int(cx), int(cy)), max(2, int(16 * (0.8 - p))), 2)
         rise = int(p * 28)
         if last["hit"]:
-            word = f"-{last['dmg']}" + ("  일격!" if last["kind"] == "heavy" else "")
+            word = f"-{last['dmg']}" + ("  일격!" if last["kind"] == "heavy" else "") + ("  연타!" if last.get("combo") else "")
             col = (255, 220, 90) if last["kind"] == "heavy" else (255, 110, 100)
-            text(surface, word, (bx, GY - 168 - rise), col, 3 if last["kind"] == "heavy" else 2, anchor="center")
+            text(surface, word, (bx, GY - 140 - rise), col, 3 if last["kind"] == "heavy" else 2, anchor="center")
         elif p > 0.3:
-            text(surface, "빗나갔다!", (bx, GY - 168 - rise), (200, 210, 220), 2, anchor="center")
+            text(surface, "빗나갔다!", (bx, GY - 140 - rise), (200, 210, 220), 2, anchor="center")
     elif last and since < 0.9:
         x = (LEFT_X if last["who"] == 0 else RIGHT_X)
-        text(surface, "방어!", (x, GY - 168 - int(p * 20)), (150, 210, 255), 2, anchor="center")
+        text(surface, "방어!", (x, GY - 140 - int(p * 20)), (150, 210, 255), 2, anchor="center")
 
     # 위쪽: 이름, 능력, 체력
     for who in (0, 1):
         x0 = 14 if who == 0 else W - 14 - 262
-        box = pygame.Rect(x0, 8, 262, 46)
+        box = pygame.Rect(x0, 8, 262, 58)
         panel(surface, box)
         col = shade(C.FACTION_COLORS[faction[who]], 1.7)
         text(surface, names[who], (box.x + 8, box.y + 5), col, 2)
@@ -412,6 +435,17 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
         ratio = d["hp"][who] / max(1, d["max"][who])
         bar = pygame.Rect(box.x + 8, box.y + 28, box.w - 16, 10)
         _bar(surface, bar, ratio, (110, 200, 110) if ratio > 0.5 else (230, 190, 70) if ratio > 0.25 else (226, 80, 70))
+        weapon = C.DUEL_WEAPONS[d["wp"][who]]["name"]
+        skill = d["sk"][who]
+        if skill:
+            done = d["used"][who]
+            text(surface, f"{weapon} · {skill}" + (" (사용)" if done else ""), (box.x + 8, box.y + 43),
+                 MUTED if done else GOLD, anchor="topleft")
+        else:
+            text(surface, f"{weapon}", (box.x + 8, box.y + 43), MUTED, anchor="topleft")
+        for k, word in enumerate(d["st"][who]):
+            tone = (255, 110, 100) if word in ("화염", "기절", "약화", "둔화") else (130, 210, 255)
+            text(surface, word, (box.right - 8 - k * 30, box.y + 43), tone, anchor="topright")
     middle = pygame.Rect(W // 2 - 44, 8, 88, 46)
     panel(surface, middle, "red")
     text(surface, "일대일", (middle.centerx, middle.y + 9), CREAM, 1, anchor="center")
@@ -423,12 +457,23 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
         who = last["who"]
         me_n, foe_n = names[who], names[1 - who]
         word = HIT_WORD.get(d["kd"][who], "일격")
-        if last["kind"] == "guard":
+        weapon = C.DUEL_WEAPONS[d["wp"][who]]["name"]
+        if last["kind"] == "stunned":
+            line = f"{me_n}은(는) 기합에 얼어붙어 움직이지 못한다!"
+        elif last["kind"] == "burned":
+            line = f"{me_n}이(가) 불길과 물살을 이기지 못하고 쓰러졌다."
+        elif last.get("skill") and last["hit"]:
+            line = f"필살기 「{last['skill']}」! {me_n}의 {weapon}이(가) {foe_n}에게 적중했다."
+        elif last.get("skill"):
+            line = f"필살기 「{last['skill']}」를 쓴 {me_n}! 그러나 일격은 빗나갔다."
+        elif last["kind"] == "guard":
             line = f"{me_n}이(가) 자세를 굳혀 방어한다."
         elif not last["hit"]:
             line = f"{me_n}의 {word}를 {foe_n}이(가) 피했다!"
         elif last["kind"] == "heavy":
-            line = f"{me_n}의 필사의 {word}! {foe_n}에게 큰 타격을 주었다."
+            line = f"{me_n}의 {weapon} 일격! {foe_n}에게 큰 타격을 주었다."
+        elif last.get("combo"):
+            line = f"{me_n}의 {weapon}이(가) 연이어 {foe_n}을(를) 몰아친다!"
         else:
             line = f"{me_n}의 {word}이(가) {foe_n}에게 적중했다."
     box = pygame.Rect(96, H - 36, W - 192, 26)

@@ -864,6 +864,64 @@ class DuelTest(unittest.TestCase):
             strong_def.append(9999.0 - d["hp"][1])
         self.assertGreater(sum(weak_def), sum(strong_def) * 1.5)
 
+    def test_every_art_weapon_is_known_to_the_duel(self):
+        from warlord import art
+        for name, look in art.LOOKS.items():
+            self.assertEqual(C.WEAPON_OF.get(name), look["weapon"], name)
+            self.assertIn(look["weapon"], C.DUEL_WEAPONS)
+        for kind in C.DEFAULT_WEAPON.values():
+            self.assertIn(kind, C.DUEL_WEAPONS)
+
+    def start_duel(self, champ_name="관우"):
+        w, chief = self.make()
+        w.step()
+        champ = next(a for a in w.alive_armies(C.SHU) if a.name == champ_name)
+        w.duel_answer(C.SHU, champ.id)
+        return w, champ, chief
+
+    def test_rage_skill_raises_damage(self):
+        w, champ, chief = self.start_duel("관우")
+        d = w.duel
+        chief.lead = 50
+        d["used"][0] = True
+        d["fx"][0]["rage"], d["fx"][0]["mult"] = 0, 1.0
+        random.seed(3)
+        plain = []
+        for _ in range(80):
+            d["hp"], d["turn"], d["guard"] = [9999.0, 9999.0], 0, [False, False]
+            w._duel_act(d, champ, chief)
+            plain.append(9999.0 - d["hp"][1])
+        boosted = []
+        for _ in range(80):
+            d["hp"], d["turn"], d["guard"] = [9999.0, 9999.0], 0, [False, False]
+            d["fx"][0]["rage"], d["fx"][0]["mult"] = 5, 1.6
+            w._duel_act(d, champ, chief)
+            boosted.append(9999.0 - d["hp"][1])
+        self.assertGreater(sum(boosted), sum(plain) * 1.3)
+
+    def test_roar_makes_the_foe_lose_two_turns(self):
+        w, champ, chief = self.start_duel("장비")
+        d = w.duel
+        self.assertEqual(w._duel_skill(d, 0, champ, chief), C.SKILLS["장비"]["title"])
+        self.assertEqual(d["fx"][1]["skip"], 2)
+        d["turn"] = 1
+        before = d["hp"][0]
+        w._duel_act(d, champ, chief)
+        self.assertEqual(d["last"]["kind"], "stunned")
+        self.assertEqual(d["hp"][0], before)
+
+    def test_fire_burns_over_several_turns_and_skill_is_used_once(self):
+        w, champ, chief = self.start_duel("관우")
+        d = w.duel
+        champ.name = "주유"                                   # 화계를 쓰는 장수
+        self.assertEqual(w._duel_skill(d, 0, champ, chief), C.SKILLS["주유"]["title"])
+        self.assertGreater(d["fx"][1]["burn"], 0)
+        d["turn"] = 1
+        hp = d["hp"][1]
+        w._duel_act(d, champ, chief)
+        self.assertGreater(d["last"]["burn"], 0)
+        self.assertTrue(d["used"][0])
+
     def test_waiting_for_answer_freezes_time(self):
         w, chief = self.make()
         w.step()
@@ -881,9 +939,11 @@ class DuelTest(unittest.TestCase):
                 duel.stage(war_id, mirror)
         d = {"state": "on", "name": "장각", "a": 1, "foe": 2, "left": 40, "hp": [300, 200], "max": [400, 400],
              "last": {"n": 1, "who": 0, "kind": "heavy", "hit": True, "dmg": 60}, "nm": ["관우", "장각"],
-             "pw": [97, 90], "df": [95, 96], "kd": ["spear", "spear"], "fc": [C.SHU, C.YELLOW], "guard": [False, True]}
-        for kind, hit in (("heavy", True), ("strike", False), ("guard", False)):
-            d["last"].update(kind=kind, hit=hit)
+             "pw": [97, 90], "df": [95, 96], "kd": ["spear", "spear"], "fc": [C.SHU, C.YELLOW], "guard": [False, True],
+             "wp": ["guandao", "staff"], "sk": ["청룡언월도의 위엄", None], "sc": ["rage", None], "used": [True, False],
+             "st": [["분노"], ["화염", "기절"]]}
+        for kind, hit in (("heavy", True), ("strike", False), ("guard", False), ("stunned", False), ("burned", False)):
+            d["last"].update(kind=kind, hit=hit, skill="청룡언월도의 위엄" if kind == "heavy" else None, burn=12, combo=kind == "strike")
             for since in (0.0, 0.3, 0.6, 1.2):
                 duel.draw(surface, d, "chibi", C.SHU, 1.0, since, False)
 

@@ -303,6 +303,46 @@ _WARS = {
 # 장수 개인의 재주: 싸우는 중에 조건이 맞으면 저절로 펼쳐지고, 다시 쓰기까지 cd 초가 걸린다.
 # kind: fog 안개·폭풍(둔화+약화), fire 화계, roar 호통(기절), rage 분노(공격 상승),
 #       guard 사수(받는 피해 감소), heal 치유.  radius 범위, secs 지속, power 세기
+WEAPON_OF = {                                # 장수의 병기 (art.LOOKS 와 같아야 한다)
+    "유비": "sword", "조조": "sword", "손권": "sword", "제갈량": "fan", "곽가": "fan", "노숙": "fan", "관우": "guandao",
+    "장비": "serpent", "조운": "spear", "마초": "spear", "황충": "guandao", "하후돈": "guandao", "장료": "halberd", "허저": "mace",
+    "서황": "axe", "하후연": "bow", "주유": "sword", "감녕": "mace", "태사자": "halberd", "여몽": "sword", "황개": "mace",
+    "장각": "staff", "장보": "sword", "장량": "mace", "위연": "guandao", "관평": "sword", "주창": "bow", "조인": "spear",
+    "악진": "mace", "우금": "bow", "정보": "serpent", "한당": "bow", "능통": "halberd", "관해": "axe", "파재": "spear",
+    "장만성": "bow", "원상": "bow", "원담": "halberd", "고간": "spear", "심배": "bow", "순우경": "spear", "원희": "sword",
+    "답돈": "axe", "누반": "mace", "소복연": "bow", "난루": "spear", "팽호": "spear", "비잔": "bow", "조랑": "axe", "엄백호": "mace",
+    "마둔": "mace", "보둔": "bow", "황조": "bow", "진취": "guandao", "장석": "axe", "등룡": "halberd", "소비": "sword",
+    "가후": "fan", "방통": "fan", "법정": "fan", "손건": "fan", "순욱": "fan", "장소": "fan", "황보숭": "sword", "주준": "spear",
+    "노식": "sword", "유봉": "spear", "요화": "spear", "미방": "sword", "부사인": "spear", "황권": "bow", "풍습": "spear",
+    "장남": "spear", "오반": "bow", "관흥": "guandao", "장포": "serpent", "부동": "spear", "마대": "sword", "엄안": "bow",
+    "장합": "spear", "이전": "spear", "조홍": "sword", "조진": "bow", "조휴": "sword", "문빙": "halberd", "방덕": "guandao",
+    "전위": "axe", "손견": "sword", "손책": "halberd", "주태": "sword", "장흠": "bow", "반장": "guandao", "육손": "sword",
+    "서성": "bow", "정봉": "spear", "손환": "sword", "주환": "sword", "동습": "spear", "주연": "spear", "동탁": "halberd",
+    "여포": "halberd", "화웅": "guandao", "이각": "spear", "곽사": "sword", "장제": "spear", "번조": "mace", "서영": "spear",
+    "호진": "spear", "고순": "spear", "성렴": "spear", "위속": "bow", "후성": "spear", "송헌": "sword", "장패": "spear",
+    "원소": "sword", "안량": "guandao", "문추": "spear", "고람": "spear", "국의": "bow", "여광": "spear", "여상": "sword",
+    "마연": "bow", "장의": "spear", "원술": "sword", "기령": "halberd", "뇌박": "spear", "진란": "spear", "교유": "mace",
+    "양홍": "bow", "유표": "sword", "채모": "bow", "장윤": "spear", "유장": "sword", "장임": "bow", "냉포": "spear", "등현": "spear",
+    "오의": "sword", "오란": "spear", "뇌동": "halberd", "마등": "halberd", "한수": "spear", "성의": "bow", "양추": "spear",
+    "마완": "sword", "공손찬": "spear", "엄강": "spear", "전해": "bow", "장로": "staff", "양임": "spear", "양앙": "spear",
+    "팽탈": "spear", "부장 병": "bow", "부장 정": "spear", "부장 무": "mace", "부장 갑": "spear", "부장 을": "sword",
+}
+DEFAULT_WEAPON = {"spear": "spear", "cav": "sword", "bow": "bow"}
+# 일대일 승부에서 병기가 가르는 것: 이름, 명중 보정, 방어 무시 비율, 일격이 터질 확률 보정, 일격 배율, 연타(두 번째 일격) 확률, 방어 자세 확률 보정
+DUEL_WEAPONS = {
+    "guandao": dict(name="언월도", hit=0.0, pierce=0.0, heavy=0.06, mult=2.1, combo=0.0, guard=0.0),
+    "serpent": dict(name="장팔사모", hit=0.02, pierce=0.25, heavy=0.0, mult=1.8, combo=0.0, guard=0.0),
+    "halberd": dict(name="방천화극", hit=0.08, pierce=0.0, heavy=0.0, mult=1.8, combo=0.22, guard=0.0),
+    "mace": dict(name="철퇴", hit=-0.03, pierce=0.0, heavy=0.12, mult=2.0, combo=0.0, guard=0.0),
+    "axe": dict(name="도끼", hit=-0.03, pierce=0.0, heavy=0.12, mult=2.0, combo=0.0, guard=0.0),
+    "spear": dict(name="창", hit=0.03, pierce=0.15, heavy=0.0, mult=1.8, combo=0.0, guard=0.0),
+    "sword": dict(name="검", hit=0.05, pierce=0.0, heavy=0.0, mult=1.8, combo=0.0, guard=0.08),
+    "bow": dict(name="활", hit=0.12, pierce=0.0, heavy=0.0, mult=1.6, combo=0.0, guard=0.0),
+    "fan": dict(name="깃털부채", hit=0.0, pierce=0.40, heavy=0.0, mult=1.6, combo=0.0, guard=0.05),
+    "staff": dict(name="지팡이", hit=0.0, pierce=0.30, heavy=0.0, mult=1.6, combo=0.0, guard=0.05),
+}
+
+
 SKILLS = {
     "장각": dict(title="태평요술", kind="fog", cd=45, radius=230, secs=10, power=0.6, min=2,
                  text="폭풍우와 안개가 몰아쳐 적의 발이 묶이고 힘이 빠진다."),

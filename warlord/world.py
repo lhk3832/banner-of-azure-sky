@@ -694,7 +694,7 @@ class World:
             a.path, a.order, a.help, a.auto, a.fighting = [], None, None, False, None
         hp = [self._duel_hp(champ), self._duel_hp(chief)]
         d.update(state="on", a=champ.id, t=0.0, hp=hp, max=list(hp), beat=0.6, turn=0, n=0, last=None,
-                 guard=[False, False])
+                 guard=[False, False], fx=[self._fx(), self._fx()], used=[False, False])
         self.events.append(["duel", "start", chief.name, champ.name])
         self.announce(f"{josa(champ.name, '이', '가')} {josa(chief.name, '과', '와')} 일대일 승부에 나선다!", self.faction)
 
@@ -703,32 +703,120 @@ class World:
         """체력은 통솔(버티는 힘)과 남은 병력에서 나온다."""
         return 260.0 + a.lead * 2.2 + 40.0 * a.troops / a.max_troops
 
+    @staticmethod
+    def weapon_of(a):
+        return C.WEAPON_OF.get(a.name) or C.DEFAULT_WEAPON[a.kind]
+
+    @staticmethod
+    def _fx():
+        return {"rage": 0, "mult": 1.0, "skip": 0, "burn": 0, "burn_dmg": 0.0, "weak": 0, "weak_mult": 1.0, "slow": 0,
+                "shield": 0, "shield_mult": 1.0}
+
+    def _duel_skill(self, d, who, me, foe):
+        """필살기: 싸움마다 한 번, 승부 중에도 장수마다 다른 재주가 나온다. 쓴 재주의 이름을 돌려준다."""
+        skill = C.SKILLS.get(me.name)
+        if not skill:
+            return None
+        kind, mine, theirs = skill["kind"], d["fx"][who], d["fx"][1 - who]
+        power = skill.get("power", 1.3)
+        top = d["max"][who]
+        if kind in ("rage", "inspire"):                              # 몇 번 동안 일격의 위력이 오른다
+            mine["rage"], mine["mult"] = 5, max(1.2, power if power < 5 else 1.3)
+        elif kind in ("roar", "stun"):                               # 기합에 적이 얼어붙어 두 번 움직이지 못한다
+            theirs["skip"] = 2
+        elif kind == "guard":                                        # 포위를 뚫는다: 받는 피해가 줄고 숨을 돌린다
+            mine["shield"], mine["shield_mult"] = 5, max(0.3, 1.0 - power)
+            d["hp"][who] = min(top, d["hp"][who] + top * 0.08)
+        elif kind in ("fire", "flood"):                              # 불길이나 물살이 몇 번에 걸쳐 피해를 준다
+            theirs["burn"], theirs["burn_dmg"] = 5, power * 0.1
+        elif kind in ("fog", "weaken"):                              # 적의 공격이 약해진다
+            theirs["weak"], theirs["weak_mult"] = 5, 1.0 - (1.0 - min(power, 1.0)) * 0.7
+        elif kind == "slow":                                         # 적의 움직임이 둔해져 자주 빗나간다
+            theirs["slow"] = 5
+        elif kind in ("heal", "supply", "reinforce"):
+            d["hp"][who] = min(top, d["hp"][who] + top * (0.25 if kind == "heal" else 0.15))
+        else:
+            mine["rage"], mine["mult"] = 4, 1.3
+        d["used"][who] = True
+        return skill["title"]
+
     def _duel_act(self, d, champ, chief):
-        """한 번 겨룬다: 공격하는 쪽의 무력과 받는 쪽의 통솔(방어)이 결과를 가른다."""
+        """한 번 겨룬다: 무력(공격)·통솔(방어)에 병기와 필살기가 더해져 결과를 가른다."""
         who = d["turn"]
         d["turn"] = 1 - who
         me, foe = (champ, chief) if who == 0 else (chief, champ)
+        mine, theirs = d["fx"][who], d["fx"][1 - who]
         d["n"] += 1
+        last = {"n": d["n"], "who": who, "kind": "strike", "hit": False, "dmg": 0, "skill": None, "combo": False,
+                "burn": 0, "heal": 0}
+        d["last"] = last
+        if mine["burn"] > 0:                                         # 타오르는 불길과 물살
+            mine["burn"] -= 1
+            burn = mine["burn_dmg"]
+            d["hp"][who] = max(0.0, d["hp"][who] - burn)
+            last["burn"] = int(burn)
+            if d["hp"][who] <= 0:
+                last["kind"] = "burned"
+                return
+        if mine["skip"] > 0:                                         # 기합에 얼어붙었다
+            mine["skip"] -= 1
+            last["kind"] = "stunned"
+            return
+        if not d["used"][who] and (d["n"] >= 5 or random.random() < 0.3) and (d["n"] >= 3):
+            last["skill"] = self._duel_skill(d, who, me, foe)
+        wp = C.DUEL_WEAPONS[self.weapon_of(me)]
         roll = random.random()
-        if roll < 0.15:                                             # 방어 자세: 다음에 맞을 피해가 절반
+        guard_p = 0.15 + wp["guard"]
+        heavy_p = 0.20 + wp["heavy"]
+        if roll < guard_p:                                           # 방어 자세: 다음에 맞을 피해가 절반
             d["guard"][who] = True
             heal = 6.0
             d["hp"][who] = min(d["max"][who], d["hp"][who] + heal)
-            d["last"] = {"n": d["n"], "who": who, "kind": "guard", "hit": False, "dmg": 0}
+            last["kind"] = "guard"
             return
-        heavy = roll > 0.80
-        hit_chance = 0.78 - max(0.0, foe.lead - 80) / 250 + (me.power - 90) / 300 - (0.2 if heavy else 0.0)
-        hit = random.random() < max(0.2, min(0.95, hit_chance))
-        dmg = 0
-        if hit:
-            bonus = C.COUNTER_BONUS if C.COUNTER[me.kind] == foe.kind else 1.0
-            base = me.power * 0.9 * random.uniform(0.85, 1.15) * bonus * (1.8 if heavy else 1.0)
-            dmg = base * (1 - foe.lead / (foe.lead + 170.0))
-            if d["guard"][1 - who]:
-                dmg *= 0.5
-            d["hp"][1 - who] = max(0.0, d["hp"][1 - who] - dmg)
+        heavy = roll > 1.0 - heavy_p
+        hit_chance = (0.78 - max(0.0, foe.lead - 80) / 250 + (me.power - 90) / 300 + wp["hit"]
+                      - (0.2 if heavy else 0.0) - (0.2 if mine["slow"] > 0 else 0.0))
+        if mine["slow"] > 0:
+            mine["slow"] -= 1
+        last["kind"] = "heavy" if heavy else "strike"
+        if random.random() >= max(0.2, min(0.95, hit_chance)):
+            if mine["rage"] > 0:
+                mine["rage"] -= 1
+            if mine["weak"] > 0:
+                mine["weak"] -= 1
+            return
+        bonus = C.COUNTER_BONUS if C.COUNTER[me.kind] == foe.kind else 1.0
+        base = me.power * 0.9 * random.uniform(0.85, 1.15) * bonus * (wp["mult"] if heavy else 1.0)
+        if mine["rage"] > 0:
+            base *= mine["mult"]
+            mine["rage"] -= 1
+        if mine["weak"] > 0:
+            base *= mine["weak_mult"]
+            mine["weak"] -= 1
+        if wp["combo"] and random.random() < wp["combo"]:            # 연타: 이어서 한 번 더
+            base *= 1.6
+            last["combo"] = True
+        defense = foe.lead / (foe.lead + 170.0) * (1.0 - wp["pierce"])
+        dmg = base * (1.0 - defense)
+        if d["guard"][1 - who]:
+            dmg *= 0.5
+        if theirs["shield"] > 0:
+            dmg *= theirs["shield_mult"]
+            theirs["shield"] -= 1
         d["guard"][1 - who] = False
-        d["last"] = {"n": d["n"], "who": who, "kind": "heavy" if heavy else "strike", "hit": hit, "dmg": int(dmg)}
+        d["hp"][1 - who] = max(0.0, d["hp"][1 - who] - dmg)
+        last["hit"], last["dmg"] = True, int(dmg)
+        if self.weapon_of(me) == "staff":
+            d["hp"][who] = min(d["max"][who], d["hp"][who] + 4.0)
+
+    @staticmethod
+    def _duel_marks(fx):
+        words = []
+        for key, word in (("rage", "분노"), ("shield", "방어"), ("burn", "화염"), ("skip", "기절"), ("weak", "약화"), ("slow", "둔화")):
+            if fx[key] > 0:
+                words.append(word)
+        return words
 
     def _duel_step(self, dt):
         """승부 중에는 두 사람만 겨루고 나머지는 멈춰서 지켜본다. 시간도 흐르지 않는다."""
@@ -843,7 +931,11 @@ class World:
             champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
             view.update(hp=[int(h) for h in d["hp"]], max=[int(h) for h in d["max"]], last=d["last"],
                         nm=[champ.name, chief.name], pw=[champ.power, chief.power], df=[champ.lead, chief.lead],
-                        kd=[champ.kind, chief.kind], fc=[champ.faction, chief.faction], guard=list(d["guard"]))
+                        kd=[champ.kind, chief.kind], fc=[champ.faction, chief.faction], guard=list(d["guard"]),
+                        wp=[self.weapon_of(champ), self.weapon_of(chief)],
+                        sk=[(C.SKILLS.get(a.name) or {}).get("title") for a in (champ, chief)],
+                        sc=[(C.SKILLS.get(a.name) or {}).get("kind") for a in (champ, chief)], used=list(d["used"]),
+                        st=[self._duel_marks(f) for f in d["fx"]])
         return view
 
     def spectating(self, faction):
