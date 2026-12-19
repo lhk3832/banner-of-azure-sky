@@ -525,10 +525,9 @@ HQ_FIRE = 300.0             # 성이 공격자에게 주는 초당 피해
 FORT_FIRE = 70.0
 WALL_DEF = 0.65             # 성 안의 부대가 받는 피해 배율
 
-START_FOOD = 6000
-HQ_INCOME = 30.0
-FORT_INCOME = 18.0
-REFILL_RATE = 260.0         # 아군 성에서 초당 채우는 병력 (병력 1 = 군량 1)
+FOOD_PER_ARMY = 2500        # 시작 군량 = 편의 부대 수 x 이 값. 전쟁 중에는 늘지 않는다
+REFILL_COST = 0.5           # 병력 1명을 채우는 데 드는 군량
+REFILL_RATE = 260.0         # 아군 성에서 초당 채우는 병력
 RETREAT_AT = 0.4            # AI 는 병력이 이 비율 아래면 물러난다
 
 MATCH_SECONDS = 1200

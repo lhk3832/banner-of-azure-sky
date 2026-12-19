@@ -91,7 +91,7 @@ class World:
         specs += [(ident, name, cell, self.foe if ident in C.FOE_FORTS else C.FREE, False)
                   for ident, name, cell in zip(C.FORT_IDS, war["forts"], C.FORT_CELLS)]
         self.cities = {s[0]: City(*s) for s in specs}
-        self.food = [float(C.START_FOOD)] * len(C.FACTION_NAMES)
+        self.food = [0.0] * len(C.FACTION_NAMES)
         self.armies = {}
         uid = 1
         lines = [(faction, faction, [C.spec(n) for n in C.lord_names(war_id, faction)])]
@@ -113,6 +113,8 @@ class World:
                 x, y = tilemap.center(*self.camp(home, slot))
                 self.armies[uid] = Army(uid, spec, owner, x, y, side)
                 uid += 1
+        for side in self.sides:                     # 시작 군량은 그 편의 부대 수에 따라 다르다
+            self.food[side] = float(C.FOOD_PER_ARMY * sum(1 for a in self.armies.values() if a.team == side))
 
     def camp(self, city, index):
         """성문 앞의 index 번째 자리. 성에 있는 부대도 가려지지 않고 그 자리에서 싸운다."""
@@ -663,13 +665,11 @@ class World:
                 city.garrison = min(city.max_garrison, city.garrison + C.GARRISON_REGEN * dt)
 
         for faction in self.sides:
-            self.food[faction] += dt * sum(C.HQ_INCOME if c.hq else C.FORT_INCOME
-                                           for c in self.cities.values() if c.owner == faction)
             for army in self.alive_armies(faction):
                 if army.fighting is None and army.troops < army.max_troops and self.home_city(army):
-                    gain = min(C.REFILL_RATE * dt, army.max_troops - army.troops, self.food[faction])
+                    gain = min(C.REFILL_RATE * dt, army.max_troops - army.troops, self.food[faction] / C.REFILL_COST)
                     army.troops += gain
-                    self.food[faction] -= gain
+                    self.food[faction] -= gain * C.REFILL_COST
 
         if self.winner is None:
             if not self.alive_armies(self.faction):
