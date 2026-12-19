@@ -175,14 +175,13 @@ def scene_shout(pic, c, p, t, style):
     shake = 3 * min(1.0, p * 3)
     dx, dy = rnd.randint(-2, 2) * shake / 3, rnd.randint(-2, 2) * shake / 3
     if c["who"]:
-        face = art.portrait(c["who"], c["faction"])
+        bust = art.figure(c["who"], c["faction"], 0, False)         # 테두리와 바탕 없이 얼굴과 어깨만
+        bust = bust.subsurface(pygame.Rect(art.OX - 2, art.OY - 4, 24, 24)).copy()
         size = int(130 * pulse)
-        face = pygame.transform.scale(face, (size, size))
+        face = pygame.transform.scale(bust, (size, size))
     else:
         face = big(art.flag(c["faction"], int(t * 4) % 2, 26), 5)
-    pygame.draw.circle(pic, (16, 10, 22), (cx, cy), 74)
     pic.blit(face, (cx - face.get_width() // 2 + dx, cy - face.get_height() // 2 + dy))
-    pygame.draw.circle(pic, GOLD, (cx, cy), 74, 3)
     a = ease(p / 0.25)                                             # 말풍선
     bubble = pygame.Rect(236, 40, 196, 110)
     pygame.draw.polygon(pic, (250, 244, 228), [(236, 96), (214, 112), (240, 118)])

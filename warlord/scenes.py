@@ -886,13 +886,10 @@ class Title(Scene):
             return
         self.war = getattr(self, "war", None) or self._war()
         surface.blit(once(("title_art", self.war), lambda: self._art(self.war)), (0, 0))
-        step = int(self.app.clock * 4) % 2
-        for faction, x, h in zip(C.FACTIONS, (150, 320, 490), (54, 64, 54)):
-            flag = once(("title_flag", faction, step, h), lambda: scaled(art.flag(faction, step, 40), 2))
-            surface.blit(flag, (x - flag.get_width() // 2, 276 - flag.get_height() + 6))
         text(surface, "창천의 깃발", (W // 2, 112), (250, 226, 150), 6, anchor="center")
         war = C.WARS[self.war]
-        text(surface, f"서기 {war['year']}년  {war['name']}", (W // 2, 160), (236, 244, 250), 2, anchor="center")
+        text(surface, f"서기 {war['year']}년  {war['name']}", (W // 2, H - 10), (206, 218, 230), 1, anchor="center",
+             outline=None)
         fade = (self.t - self.WHITE) / 0.7
         if fade < 1:                                         # 흰 화면에서 서서히 나타난다
             veil = pygame.Surface((W, H))
