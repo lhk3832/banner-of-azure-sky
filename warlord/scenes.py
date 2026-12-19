@@ -1,6 +1,7 @@
 """전투 밖의 화면: 이야기, 군주 고르기, 기지, 전쟁 선택, 출진, 결과."""
 
 import math
+import os
 import random
 
 import pygame
@@ -293,7 +294,6 @@ GENERAL_LINES = {
 class Base(Scene):
     GO = pygame.Rect(236, H - 38, 168, 30)
     STORY = pygame.Rect(8, H - 34, 96, 24)
-    LORD = pygame.Rect(110, H - 34, 96, 24)
     SLOTS = pygame.Rect(W - 104, H - 34, 96, 24)
     MEMORY = pygame.Rect(W - 210, H - 34, 96, 24)
     SPOTS = [(40, 262), (108, 262), (176, 262), (464, 262), (532, 262), (600, 262), (74, 310), (566, 310)]
@@ -340,8 +340,6 @@ class Base(Scene):
         elif self.clicked(e, self.STORY):
             self.ask("이야기를 다시 시작할까요?\n이 저장칸의 진행이 모두 처음으로 돌아가고\n책사의 가르침도 다시 시작됩니다.",
                      self.restart_story)
-        elif self.clicked(e, self.LORD):
-            self.app.go("lord")
         elif self.clicked(e, self.SLOTS):
             self.app.go("slots")
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
@@ -428,7 +426,6 @@ class Base(Scene):
         self._bubble(surface, name, line, x, y)
         button(surface, self.GO, "작전 회의 (출전)", self.hover(self.GO))
         button(surface, self.STORY, "이야기 다시", self.hover(self.STORY), "wood")
-        button(surface, self.LORD, "군주 바꾸기", self.hover(self.LORD), "wood")
         button(surface, self.MEMORY, "회 상", self.hover(self.MEMORY), "wood")
         button(surface, self.SLOTS, "저장칸", self.hover(self.SLOTS), "wood")
         self.dialog_draw(surface)
@@ -791,33 +788,100 @@ class Title(Scene):
         if self.clicked(e, self.START) or self.key(e, *ENTER):
             self.go()
 
-    def _art(self):
+    # (하늘 위, 하늘 아래, 어둡기). 싸움이 벌어지는 때와 날씨
+    SKIES = {"day": ((30, 74, 156), (214, 232, 244), 1.0), "dusk": ((64, 36, 96), (250, 170, 96), 0.82),
+             "night": ((8, 12, 36), (70, 56, 84), 0.42)}
+    TIMES = {"yellow": "dusk", "xuzhou": "dusk", "guandu": "dusk", "changban": "dusk", "chibi": "night",
+             "bowang": "night", "xinye": "night", "wancheng": "night", "yiling": "dusk"}
+    # theme -> (땅, 먼 산, 가까운 산, 산 높이)
+    LANDS = {"plain": ((78, 120, 78), (96, 128, 176), (64, 104, 110), 80),
+             "mountain": ((96, 110, 84), (126, 132, 150), (88, 96, 104), 130),
+             "river": ((82, 124, 80), (104, 132, 176), (66, 106, 108), 70),
+             "lake": ((82, 124, 80), (104, 136, 180), (66, 108, 112), 60),
+             "autumn": ((150, 124, 72), (160, 124, 112), (134, 98, 70), 80),
+             "forest": ((60, 102, 66), (82, 114, 124), (44, 86, 72), 90),
+             "steppe": ((156, 142, 90), (166, 152, 150), (142, 122, 92), 50)}
+
+    def _war(self):
+        """지금 할 전쟁: 가장 최근에 한 저장칸의 다음 전쟁. 처음이면 첫 전쟁."""
+        paths = [self.app.slot_path(i) for i in (1, 2, 3)]
+        paths = [p for p in paths if os.path.exists(p)]
+        for path in sorted(paths, key=os.path.getmtime, reverse=True):
+            save = Campaign.peek(path)
+            if save:
+                return save.next_war() or C.FINAL_WAR
+        return C.wars_for(C.SHU)[0]
+
+    def _art(self, war_id):
+        war = C.WARS[war_id]
+        top, bottom, dim = self.SKIES[self.TIMES.get(war_id, "day")]
+        ground, far, near, height = self.LANDS[war["theme"]]
+        ground, far, near = shade(ground, dim), shade(far, dim), shade(near, dim)
         image = pygame.Surface((W, H))
-        gradient(image, (0, 0, W, H), [(0, (30, 74, 156)), (0.55, (112, 170, 226)), (0.8, (214, 232, 244))])
+        gradient(image, (0, 0, W, H), [(0, top), (0.55, shade(bottom, 0.85)), (0.8, bottom)])
         rng = random.Random(21)
-        for _ in range(7):
-            x, y = rng.randrange(W), rng.randrange(20, 150)
-            for dx, dy, r in ((0, 0, 12), (16, -6, 16), (34, 0, 12)):
-                pygame.draw.circle(image, (236, 244, 250), (x + dx, y + dy), r)
-        mountains(image, 250, (96, 128, 176), 4, 96, 90)
-        mountains(image, 276, (64, 104, 110), 7, 60, 60)
-        pygame.draw.rect(image, (78, 120, 78), (0, 276, W, H))
+        if dim < 0.5:                                                  # 밤: 별과 달
+            for _ in range(70):
+                image.set_at((rng.randrange(W), rng.randrange(0, 150)), (230, 230, 250))
+            pygame.draw.circle(image, (236, 236, 214), (520, 60), 18)
+            pygame.draw.circle(image, top, (528, 56), 16)
+        else:
+            for _ in range(7):
+                x, y = rng.randrange(W), rng.randrange(20, 150)
+                cloud = (236, 244, 250) if dim >= 1 else shade((250, 200, 170), 1.0)
+                for dx, dy, r in ((0, 0, 12), (16, -6, 16), (34, 0, 12)):
+                    pygame.draw.circle(image, cloud, (x + dx, y + dy), r)
+        if war_id == "yellow":                                         # 황건의 난: 연기 피어오르는 노을
+            for x in (90, 250, 430, 560):
+                for k in range(6):
+                    pygame.draw.circle(image, (80, 52, 60), (x + k * 3, 250 - k * 24), 10 + k * 2)
+        if war_id == "chibi":                                          # 적벽: 강 위의 붉은 불빛
+            pygame.draw.ellipse(image, (150, 60, 44), (150, 238, 340, 40))
+        mountains(image, 250, far, 4, height + 20, 90)
+        mountains(image, 276, near, 7, max(40, height - 30), 60)
+        pygame.draw.rect(image, ground, (0, 276, W, H))
         for _ in range(260):
             x, y = rng.randrange(W), rng.randrange(278, H)
-            pygame.draw.line(image, rng.choice([(60, 100, 64), (96, 140, 84)]), (x, y), (x + 2, y))
+            pygame.draw.line(image, shade(ground, rng.choice((0.8, 1.15))), (x, y), (x + 2, y))
+        theme = war["theme"]
+        if theme in ("river", "lake"):                                 # 강과 호수
+            water = shade((70, 130, 196), dim)
+            if theme == "river":
+                pts = [(0, 300), (160, 292), (320, 306), (480, 294), (W, 302), (W, 326), (480, 320), (320, 330), (160, 316), (0, 324)]
+            else:
+                pts = [(40, 296), (200, 290), (460, 290), (600, 298), (620, 340), (20, 344)]
+            pygame.draw.polygon(image, water, pts)
+            for i in range(14):
+                x = (i * 47) % (W - 60) + 20
+                pygame.draw.line(image, shade(water, 1.35), (x, 300 + i % 4 * 8), (x + 14, 300 + i % 4 * 8))
+        elif theme in ("forest", "autumn", "plain", "mountain"):
+            count = {"forest": 26, "autumn": 16, "plain": 7, "mountain": 5}[theme]
+            for i in range(count):
+                x = rng.randrange(-10, W + 10)
+                y = rng.randrange(284, H - 4)
+                if 220 < x < 420:                                  # 단추 자리는 비워 둔다
+                    continue
+                tree = art.autumn_tree(rng.randrange(6)) if theme == "autumn" else art.tree(rng.randrange(6))
+                tree = scaled(tree, 3)
+                if dim < 1:
+                    tree = tree.copy()
+                    tree.fill(tuple(int(255 * dim) for _ in range(3)) + (255,), special_flags=pygame.BLEND_RGBA_MULT)
+                image.blit(tree, (x - tree.get_width() // 2, y - tree.get_height()))
         return image
 
     def draw(self, surface):
         if self.t < self.WHITE:
             surface.fill((255, 255, 255))
             return
-        surface.blit(once("title_art", self._art), (0, 0))
+        self.war = getattr(self, "war", None) or self._war()
+        surface.blit(once(("title_art", self.war), lambda: self._art(self.war)), (0, 0))
         step = int(self.app.clock * 4) % 2
         for faction, x, h in zip(C.FACTIONS, (150, 320, 490), (54, 64, 54)):
             flag = once(("title_flag", faction, step, h), lambda: scaled(art.flag(faction, step, 40), 2))
             surface.blit(flag, (x - flag.get_width() // 2, 276 - flag.get_height() + 6))
         text(surface, "창천의 깃발", (W // 2, 112), (250, 226, 150), 6, anchor="center")
-        text(surface, "삼국지 픽셀 전략", (W // 2, 160), (236, 244, 250), 2, anchor="center")
+        war = C.WARS[self.war]
+        text(surface, f"서기 {war['year']}년  {war['name']}", (W // 2, 160), (236, 244, 250), 2, anchor="center")
         fade = (self.t - self.WHITE) / 0.7
         if fade < 1:                                         # 흰 화면에서 서서히 나타난다
             veil = pygame.Surface((W, H))
