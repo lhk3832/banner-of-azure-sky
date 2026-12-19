@@ -763,6 +763,87 @@ class SlotTest(unittest.TestCase):
                 renderer._rage_hit(surface, unit, (200, 200), (230, 200), beat, 3)
 
 
+
+class DuelTest(unittest.TestCase):
+    def make(self):
+        w = World("yellow", C.SHU, seed=1)
+        w.humans.add(C.SHU)
+        chief = next(a for a in w.armies.values() if a.chief and a.team == w.foe)
+        for a in list(w.alive_armies(w.foe)):
+            if a is not chief:
+                a.alive = False
+        return w, chief
+
+    def test_offer_only_when_foe_is_weaker(self):
+        w, chief = self.make()
+        w.step()
+        self.assertEqual(w.duel["state"], "offer")
+        w2, chief2 = self.make()
+        chief2.troops = chief2.max_troops * 50          # 적이 압도적으로 유리하면 청하지 않는다
+        chief2.power = 200
+        w2.step()
+        self.assertIsNone(w2.duel)
+
+    def test_offer_needs_chief_to_be_last(self):
+        w, chief = self.make()
+        other = next(a for a in w.armies.values() if a.team == w.foe and not a.chief)
+        other.alive = True
+        w.step()
+        self.assertIsNone(w.duel)
+
+    def test_refuse_resumes_and_does_not_ask_again(self):
+        w, chief = self.make()
+        w.step()
+        w.duel_answer(C.SHU, 0)
+        self.assertIsNone(w.duel)
+        for _ in range(5):
+            w.step()
+        self.assertIsNone(w.duel)
+
+    def test_accepted_duel_decides_the_war(self):
+        w, chief = self.make()
+        w.step()
+        champ = next(a for a in w.alive_armies(C.SHU) if a.faction == C.SHU)
+        champ.power, champ.troops = 200, champ.max_troops * 5
+        w.duel_answer(C.SHU, champ.id)
+        self.assertEqual(w.duel["state"], "on")
+        for _ in range(int(C.DUEL_LIMIT * C.TICK_RATE) + 5):
+            w.step()
+            if w.winner is not None:
+                break
+        self.assertEqual(w.winner, C.SHU)
+
+    def test_waiting_for_answer_freezes_time(self):
+        w, chief = self.make()
+        w.step()
+        t = w.clock
+        for _ in range(10):
+            w.step()
+        self.assertEqual(w.clock, t)
+
+
+class CityRuleTest(unittest.TestCase):
+    def test_neutral_fort_goes_to_first_arrival(self):
+        w = World("yellow", C.SHU, seed=1)
+        fort = next(c for c in w.cities.values() if c.owner == C.FREE)
+        army = next(a for a in w.alive_armies(C.SHU))
+        army.x, army.y = fort.x, fort.y + 20
+        army.order = None
+        w.step()
+        self.assertEqual(fort.owner, C.SHU)
+
+    def test_headquarters_hurts_attackers(self):
+        w = World("yellow", C.SHU, seed=1)
+        hq = w.cities["hq1"]
+        army = next(a for a in w.alive_armies(C.SHU))
+        army.x, army.y = hq.x, hq.y + 40
+        army.order = ("city", "hq1")
+        before = army.troops
+        for _ in range(int(C.TICK_RATE)):
+            w.step()
+        self.assertLess(army.troops, before - 100)
+
+
 if __name__ == "__main__":
     unittest.main()
 

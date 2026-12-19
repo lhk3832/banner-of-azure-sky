@@ -666,6 +666,9 @@ HQ_GARRISON = 24000
 FORT_GARRISON = 2600
 CAPTURED_GARRISON = 1200
 GARRISON_REGEN = 12.0       # 초당
+HQ_FIRE = 300.0             # 본진이 공격자에게 주는 초당 피해 (공격하는 부대 수만큼 나뉜다). 일반 성은 공격하지 못한다
+DUEL_MULT = 2.5            # 일대일 승부에서 서로 주는 피해 배율
+DUEL_LIMIT = 90.0          # 일대일 승부의 제한 시간(초). 넘으면 병력 비율이 낮은 쪽이 쓰러진다
 WALL_DEF = 0.65             # 성 안의 부대가 받는 피해 배율
 
 FOOD_PER_ARMY = 2500        # 시작 군량 = 편의 부대 수 x 이 값. 전쟁 중에는 늘지 않는다

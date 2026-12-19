@@ -94,6 +94,9 @@ class GameServer:
         if kind == "fast":
             world.set_fast(faction, bool(msg.get("on")))
             return
+        if kind == "duel":
+            world.duel_answer(faction, int(msg.get("a", 0)))
+            return
         if kind == "pause":
             world.set_pause(faction, bool(msg.get("on")))
             return

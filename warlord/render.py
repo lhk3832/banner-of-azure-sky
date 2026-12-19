@@ -325,6 +325,7 @@ class Renderer:
         elif ui.get("help"):
             self._help(surface)
         self._spectate(surface, state, ui)
+        self._duel(surface, state, me, ui)
         self._banners(surface, view, state, me)
         self._cinematic(surface, view)
 
@@ -738,6 +739,44 @@ class Renderer:
         text(surface, "조작법", (box.centerx, box.y + 12), GOLD, anchor="center")
         for i, line in enumerate(lines):
             text(surface, line, (box.x + 10, box.y + 24 + i * 15), CREAM)
+
+    def _duel(self, surface, state, me, ui):
+        """적 총대장의 일대일 승부 신청 창, 승부 중에는 알림을 띄운다."""
+        d = state.get("duel")
+        if not d:
+            self._duel_seen = False
+            return
+        if d["state"] == "on":
+            mine = next((a for a in state["a"] if a["id"] == d["a"]), None)
+            foe = next((a for a in state["a"] if a["id"] == d["foe"]), None)
+            if mine and foe and not getattr(self, "_duel_seen", False):
+                self._duel_seen = True
+                self.look_at((mine["x"] + foe["x"]) / 2, (mine["y"] + foe["y"]) / 2)
+            box = pygame.Rect(W // 2 - 120, TOP + 4, 240, 30)
+            panel(surface, box, "red")
+            self.blocks.append(box)
+            names = f"{mine['n']} 대 {foe['n']}" if mine and foe else "일대일 승부"
+            text(surface, f"일대일 승부!  {names}", (box.centerx, box.y + 9), CREAM, anchor="center")
+            text(surface, f"남은 시간 {d['left']}초", (box.centerx, box.y + 22), GOLD, anchor="center")
+            return
+        mine = sorted((a for a in state["a"] if a["f"] == me), key=lambda a: -a["pow"])[:8]
+        rows = (len(mine) + 1) // 2
+        box = pygame.Rect(W // 2 - 190, 56, 380, 70 + rows * 28 + 36)
+        veil = pygame.Surface((W, H), pygame.SRCALPHA)
+        veil.fill((8, 6, 14, 150))
+        surface.blit(veil, (0, 0))
+        panel(surface, box)
+        self.blocks.append(box)
+        text(surface, f"적장 {d['name']}이(가) 일대일 승부를 청해 왔습니다!", (box.centerx, box.y + 12), GOLD, anchor="center")
+        text(surface, "받아들이면 나설 장수를 고르십시오. 진 쪽은 쓰러집니다.", (box.centerx, box.y + 32), CREAM, anchor="center")
+        mouse = ui.get("mouse", (-1, -1))
+        for i, a in enumerate(mine):
+            rect = pygame.Rect(box.x + 10 + (i % 2) * 182, box.y + 52 + (i // 2) * 28, 178, 24)
+            button(surface, rect, f"{a['n']} 무{a['pow']} 병력 {a['t']:,}", rect.collidepoint(mouse), "wood")
+            self.buttons[f"duel_{a['id']}"] = rect
+        refuse = pygame.Rect(box.centerx - 50, box.bottom - 32, 100, 24)
+        button(surface, refuse, "거절한다", refuse.collidepoint(mouse), "red")
+        self.buttons["duel_0"] = refuse
 
     def _spectate(self, surface, state, ui):
         """군주의 장수가 모두 쓰러졌지만 동맹군이 남았을 때: 그냥 지켜보거나 빠르게 돌려 결과를 본다."""

@@ -48,6 +48,7 @@ class Army:
         self.help = None             # 돕고 있는 같은 편 장수의 id (눈앞의 적을 물리친 뒤에도 곁으로 돌아간다)
         self.auto = False            # 명령 없이 스스로 적에게 달려드는 중
         self.repath = 0.0
+        self.chief = False           # 그 편의 총대장 (적의 마지막 장수가 되면 일대일 승부를 청할 수 있다)
 
     @property
     def cell(self):
@@ -87,6 +88,8 @@ class World:
         self.fast = 1                               # 배속 (혼자 하는 싸움이거나 지켜보는 동안)
         self.paused = False                         # 일시 정지 (혼자 하는 싸움에서만)
         self.auto_run = False                       # 한 틱 안에서는 AI 가 같은 편 동맹군도 부린다
+        self.duel = None                            # 일대일 승부: {state: offer|on, foe, a(우리 장수), t}
+        self.duel_offered = False                   # 승부 신청은 싸움마다 한 번
 
         specs = [("hq0", war["hq"][faction], C.HQ_CELLS[0], faction, True),
                  ("hq1", war["hq"][self.foe], C.HQ_CELLS[1], self.foe, True)]
@@ -107,6 +110,7 @@ class World:
         extra = min(len(C.DEPUTIES), 8 - named, max(0, crowd + 1 - own))
         if extra > 0:
             lines.insert(len([1 for _, side_, _g in lines if side_ == faction]), (faction, faction, list(C.DEPUTIES[:extra])))
+        chiefs = set()
         for owner, side, generals in lines:
             self.members.setdefault(side, set()).add(owner)
             home = self.capital(side)
@@ -114,6 +118,9 @@ class World:
                 slot = sum(1 for a in self.armies.values() if a.team == side)
                 x, y = tilemap.center(*self.camp(home, slot))
                 self.armies[uid] = Army(uid, spec, owner, x, y, side)
+                if owner == side and side not in chiefs:          # 군주의 첫 장수가 그 편의 총대장
+                    self.armies[uid].chief = True
+                    chiefs.add(side)
                 uid += 1
         for side in self.sides:                     # 시작 군량은 그 편의 부대 수에 따라 다르다
             self.food[side] = float(C.FOOD_PER_ARMY * sum(1 for a in self.armies.values() if a.team == side))
@@ -454,8 +461,9 @@ class World:
         for city in self.cities.values():
             if city.owner == army.team or dist(army.x, army.y, city.x, city.y) > C.CITY_RANGE:
                 continue
-            if city.owner == C.FREE and army.order != ("city", city.id):
-                continue                       # 지나가는 길의 주인 없는 성은 건드리지 않는다
+            if city.owner == C.FREE:               # 주인 없는 성은 먼저 닿은 쪽이 싸움 없이 차지한다
+                self._capture(city, army.team)
+                continue
             army.fighting = (city.x, city.y)
             army.face = 1 if city.x >= army.x else -1
             city.garrison -= self._attack_power(army) * 0.62 * dt
@@ -646,9 +654,85 @@ class World:
         finally:
             self.auto_run = False
 
+    # ---------------------------------------------------------------- 일대일 승부
+    def _strength(self, team):
+        return sum(a.troops * (1 + (a.power - 90) / 120) for a in self.alive_armies(team))
+
+    def _duel_offer(self):
+        """적이 마지막 장수(총대장) 하나만 남고 형세가 불리하면 일대일 승부를 청한다. 유리하면 청하지 않는다."""
+        if self.winner is not None or self.duel_offered or self.duel or self.foe in self.humans:
+            return
+        if self.faction not in self.humans:
+            return
+        left = self.alive_armies(self.foe)
+        if len(left) != 1 or not left[0].chief:
+            return
+        if not any(a.faction == self.faction for a in self.alive_armies(self.faction)):
+            return
+        if self._strength(self.foe) >= self._strength(self.faction):
+            return
+        self.duel_offered = True
+        self.duel = {"state": "offer", "foe": left[0].id, "a": None, "t": 0.0}
+        self.events.append(["duel", "offer", left[0].name])
+        self.announce(f"{josa(left[0].name, '이', '가')} 일대일 승부를 청해 왔다!", self.foe)
+
+    def duel_answer(self, faction, army_id):
+        """army_id 가 0 이면 거절, 아니면 그 장수가 나선다."""
+        d = self.duel
+        if not d or d["state"] != "offer" or faction != self.faction:
+            return
+        chief = self.armies.get(d["foe"])
+        champ = self.armies.get(army_id)
+        if army_id == 0 or not chief or not chief.alive:
+            self.duel = None
+            self.announce("일대일 승부를 거절했다.", self.faction)
+            return
+        if not champ or not champ.alive or champ.faction != faction:
+            return
+        mx, my = (champ.x + chief.x) / 2, (champ.y + chief.y) / 2
+        cell = self.map.nearest_passable(*tilemap.cell_at(mx, my))
+        mx, my = tilemap.center(*cell)
+        champ.x, champ.y, chief.x, chief.y = mx - 26, my, mx + 26, my
+        for a in (champ, chief):
+            a.path, a.order, a.help, a.auto = [], None, None, False
+        champ.face, chief.face = 1, -1
+        d.update(state="on", a=champ.id, t=0.0)
+        self.events.append(["duel", "start", chief.name, champ.name, round(mx), round(my)])
+        self.announce(f"{josa(champ.name, '이', '가')} {josa(chief.name, '과', '와')} 일대일 승부에 나선다!", self.faction)
+
+    def _duel_step(self, dt):
+        """승부 중에는 두 사람만 싸우고 나머지는 멈춰 지켜본다."""
+        d = self.duel
+        champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
+        d["t"] += dt
+        self.clock += dt
+        for a, b in ((champ, chief), (chief, champ)):
+            if a.alive and b.alive:
+                bonus = C.COUNTER_BONUS if C.COUNTER[a.kind] == b.kind else 1.0
+                a.fighting = (b.x, b.y)
+                self._hurt(b, self._attack_power(a) * bonus * C.DUEL_MULT * dt, a)
+        if champ.alive and chief.alive and d["t"] >= C.DUEL_LIMIT:       # 시간이 다하면 병력이 더 많이 남은 쪽이 이긴다
+            loser = min((champ, chief), key=lambda a: a.troops / a.max_troops)
+            self._hurt(loser, 10 ** 9, chief if loser is champ else champ)
+        if champ.alive and chief.alive:
+            return
+        for a in (champ, chief):
+            a.fighting = None
+        winner = champ if champ.alive else chief
+        self.duel = None
+        self.events.append(["duel", "end", winner.name])
+        self.announce(f"일대일 승부는 {josa(winner.name, '이', '가')} 이겼다!", winner.team)
+        if winner is champ:
+            self._win(self.faction, "일대일 승부에서 이김")
+
     def _step(self, dt):
         if self.winner is not None:
             self.fast = 1
+            return
+        if self.duel:
+            if self.duel["state"] == "offer":                  # 답을 기다리는 동안 시간이 흐르지 않는다
+                return
+            self._duel_step(dt)
             return
         if self.hold > 0:                          # 장면이 나오는 동안 시간이 흐르지 않는다
             self.hold -= dt
@@ -694,7 +778,11 @@ class World:
             city.alarm = max(0.0, city.alarm - dt)
             besiegers = [a for a in self.alive_armies() if a.team != city.owner
                          and a.fighting == (city.x, city.y)]
-            if not besiegers and city.alarm <= 0:             # 성은 공격하지 못한다. 맞고만 있다가 조용하면 회복한다
+            if besiegers and city.hq:                         # 본진만 공격한다. 일반 성은 맞고만 있다
+                fire = C.HQ_FIRE / len(besiegers)
+                for army in besiegers:
+                    self._hurt(army, fire * dt)
+            elif not besiegers and city.alarm <= 0:
                 city.garrison = min(city.max_garrison, city.garrison + C.GARRISON_REGEN * dt)
 
         for faction in self.sides:
@@ -704,6 +792,7 @@ class World:
                     army.troops += gain
                     self.food[faction] -= gain * C.REFILL_COST
 
+        self._duel_offer()
         if self.winner is None:
             if not self.alive_armies(self.faction):
                 self._win(self.foe, "아군의 장수가 모두 쓰러짐")
@@ -714,6 +803,13 @@ class World:
                             sum(a.troops for a in self.alive_armies(f)))
 
                 self._win(max(self.sides, key=score), "해가 저물어 판정")
+
+    def _duel_view(self):
+        d = self.duel
+        if not d:
+            return None
+        return {"state": d["state"], "foe": d["foe"], "name": self.armies[d["foe"]].name, "a": d["a"],
+                "left": int(max(0, C.DUEL_LIMIT - d["t"]))}
 
     def spectating(self, faction):
         """군주의 장수는 모두 쓰러졌지만 같은 편 동맹군이 아직 싸우는 중."""
@@ -758,7 +854,7 @@ class World:
             "dead": dead[faction], "slain": dead[rival],
             "c": [{"id": c.id, "name": c.name, "x": c.x, "y": c.y, "hq": c.hq, "owner": c.owner,
                    "g": int(c.garrison), "max": c.max_garrison, "alarm": c.alarm > 0} for c in self.cities.values()],
-            "hold": self.hold > 0, "spec": self.spectating(faction), "fast": self.fast, "pause": self.paused, "solo": self.solo(), "food": int(self.food[faction]), "ev": events,
+            "hold": self.hold > 0, "spec": self.spectating(faction), "fast": self.fast, "pause": self.paused, "duel": self._duel_view(), "solo": self.solo(), "food": int(self.food[faction]), "ev": events,
             "left": int(max(0, C.MATCH_SECONDS - self.clock)), "winner": self.winner,
         }
 

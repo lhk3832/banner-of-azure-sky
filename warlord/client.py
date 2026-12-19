@@ -160,6 +160,10 @@ class Battle(scenes.Scene):
 
     def act(self, name):
         state = self.view.state
+        if name.startswith("duel_"):
+            if state and state.get("duel") and state["duel"]["state"] == "offer":
+                self.conn.send({"t": "duel", "a": int(name[5:])})
+            return
         if name == "fast":
             if state and (state.get("spec") or state.get("solo")):
                 self.conn.send({"t": "fast", "on": state["fast"] == 1})
