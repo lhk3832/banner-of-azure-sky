@@ -574,7 +574,7 @@ class Renderer:
         box = pygame.Rect(W - 176, H - 22, 172, 18)
         panel(surface, box)
         self.blocks.append(box)
-        text(surface, f"남은 {left // 60}:{left % 60:02d}", (box.x + 8, box.centery), CREAM, anchor="midleft")
+        text(surface, f"남은 시간 {left // 60}:{left % 60:02d}", (box.x + 8, box.centery), CREAM, anchor="midleft")
         text(surface, f"군량 {state['food']:,}", (box.right - 8, box.centery), CREAM, anchor="midright")
 
     def _state_word(self, a, state):
