@@ -614,8 +614,23 @@ class Renderer:
                    "green" if on else "red")
             self.buttons["fast"] = rect
         if state.get("pause"):
-            text(surface, "일시 정지", (W // 2, H // 2 - 60), GOLD, 3, anchor="center")
-            text(surface, "Space 로 다시 시작", (W // 2, H // 2 - 36), CREAM, anchor="center")
+            self._pause_menu(surface, ui)
+
+    def _pause_menu(self, surface, ui):
+        """일시 정지: 재개, 중단, 항복."""
+        veil = pygame.Surface((W, H), pygame.SRCALPHA)
+        veil.fill((8, 6, 14, 150))
+        surface.blit(veil, (0, 0))
+        box = pygame.Rect(W // 2 - 90, H // 2 - 84, 180, 168)
+        panel(surface, box)
+        text(surface, "일시 정지", (box.centerx, box.y + 22), GOLD, 2, anchor="center")
+        mouse = ui.get("mouse", (-1, -1))
+        for i, (key, label, style) in enumerate((("resume", "재개 (Space)", "green"), ("quit", "중단", "wood"),
+                                                  ("surrender", "항복", "red"))):
+            rect = pygame.Rect(box.x + 20, box.y + 46 + i * 38, box.w - 40, 30)
+            button(surface, rect, label, rect.collidepoint(mouse), style)
+            self.buttons[key] = rect
+        self.blocks.append(pygame.Rect(0, 0, W, H))
 
     def _status(self, surface, state):
         """남은 시간과 군량은 화면 아래에 적는다."""

@@ -172,6 +172,16 @@ class Battle(scenes.Scene):
             if state and state.get("solo"):
                 self.conn.send({"t": "pause", "on": not state.get("pause")})
             return
+        if name == "resume":
+            if state and state.get("pause"):
+                self.conn.send({"t": "pause", "on": False})
+            return
+        if name == "quit":
+            self.ask("싸움을 중단하고 기지로 돌아갈까요?\n(이 싸움은 기록에 남지 않습니다.)", lambda: self.app.go("base"))
+            return
+        if name == "surrender":
+            self.ask("항복할까요?\n이 전쟁은 패배로 기록됩니다.", lambda: self.finish(None, "항복"))
+            return
         if name == "recall":
             if self.command("recall"):
                 self.note("recall")
@@ -186,6 +196,8 @@ class Battle(scenes.Scene):
         pygame.key.stop_text_input()
 
     def event(self, e):
+        if self.dialog_event(e):
+            return
         if e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
             self.drag = None
@@ -318,6 +330,7 @@ class Battle(scenes.Scene):
         ui = {"selected": self.selected, "help": self.show_help, "mouse": self.app.mouse,
               "chat": None if self.chat is None else self.chat + self.chat_composing}
         self.renderer.draw(surface, self.view, ui, self.tutorial)
+        self.dialog_draw(surface)
 
 
 class App:

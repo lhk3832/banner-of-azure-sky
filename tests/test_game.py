@@ -970,6 +970,23 @@ class CityRuleTest(unittest.TestCase):
         self.assertLess(army.troops, before - 100)
 
 
+class PauseMenuTest(unittest.TestCase):
+    def test_pause_shows_resume_quit_and_surrender(self):
+        from warlord.render import GameView, Renderer
+        screen = open_window()
+        w = World("hanzhong", C.SHU, seed=1)
+        w.humans.add(C.SHU)
+        view, renderer = GameView(), Renderer("hanzhong")
+        view.apply(json.loads(json.dumps(w.snapshot(C.SHU, w.pop_events()))))
+        renderer.draw(screen, view, {"mouse": (0, 0)}, None)
+        self.assertNotIn("resume", renderer.buttons)
+        w.set_pause(C.SHU, True)
+        view.apply(json.loads(json.dumps(w.snapshot(C.SHU, w.pop_events()))))
+        renderer.draw(screen, view, {"mouse": (0, 0)}, None)
+        for key in ("resume", "quit", "surrender"):
+            self.assertIn(key, renderer.buttons)
+
+
 if __name__ == "__main__":
     unittest.main()
 

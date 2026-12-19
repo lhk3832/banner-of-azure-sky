@@ -599,9 +599,6 @@ class WarSelect(Scene):
             col, row = i % 4, i // 4
             px, py = x + col * 46, box.y + 138 + row * 38
             surface.blit(art.portrait(name, foe), (px + 6, py))
-            if name in slain:
-                pygame.draw.line(surface, RED, (px + 7, py + 1), (px + 30, py + 24), 3)
-                pygame.draw.line(surface, RED, (px + 30, py + 1), (px + 7, py + 24), 3)
             text(surface, name, (px + 19, py + 31), MUTED if name in slain else CREAM, anchor="center")
         text(surface, "아군 · 같이 싸우는 군" if len(mine) > 1 else "아군", (x, box.y + 217), MUTED)
         friends = [(n, self.faction) for n in C.lord_names(self.pick, self.faction)]
