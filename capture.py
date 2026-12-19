@@ -117,7 +117,12 @@ def siege(w):
             return (city.x, city.y), None
 
 
-battle("chibi", {"09_march": marching, "10_clash": clash, "11_siege": siege})
+def burning(w):
+    unit = next((a for a in w.alive_armies() if w._on(a, "burn")), None)
+    return unit and w.clock > 105 and ((unit.x, unit.y), None)
+
+
+battle("chibi", {"09_march": marching, "10_clash": clash, "11_siege": siege, "16_stratagem": burning})
 scene("result", {"war": "hanzhong", "won": True, "slain": ["하후연", "장료"], "fallen": ["황충"],
                  "reason": "적의 본진을 차지"}, shot="12_victory")
 scene("result", {"war": "hanzhong", "won": False, "slain": ["서황"],

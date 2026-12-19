@@ -380,7 +380,7 @@ def figure(name, faction, legs=0, armed=True):
                   armor=(130, 112, 96) if faction != C.YELLOW else (146, 112, 68),
                   weapon="spear")
     else:
-        lk = aged(name, LOOKS.get(name) or look())
+        lk = aged(name, LOOKS.get(name) or look(helm="turban" if faction == C.YELLOW else "general"))
     cloth = lk["robe"] or C.FACTION_COLORS[faction]
     metal = {"silver": STEEL, "lion": GOLD, "crest": IRON, "general": (168, 130, 80), "soldier": (132, 134, 148),
              "scholar": (44, 40, 52), "scarf": (52, 134, 80), "turban": (232, 188, 52), "crown": GOLD}.get(lk["helm"],

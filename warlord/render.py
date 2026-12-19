@@ -26,6 +26,7 @@ class GameView:
         self.state = None
         self.pos = {}            # 부대 id -> [x, y, 목표 x, 목표 y]
         self.fx = []             # [남은시간, x, y, 나라, 이름]
+        self.zones = []          # [남은시간, 전체시간, 종류, x, y, 반지름, 이름]  도술·계략의 효과
         self.log = []            # [문장, 색, 남은시간]
         self.banner = None       # [문장, 색, 남은시간]
         self.clock = 0.0
@@ -57,6 +58,12 @@ class GameView:
             self.say(f"[{e[1]}] {e[3]}", shade(C.FACTION_COLORS[e[2]], 1.7), 14.0)
         elif kind == "die":
             self.fx.append([2.4, e[1], e[2], e[3], e[4]])
+        elif kind == "fx":
+            _, what, x, y, r, secs, title = e
+            if r:
+                life = max(2.0, min(float(secs), 7.0))
+                self.zones.append([life, life, what, x, y, r, title])
+            self.banner = [title, (255, 214, 120), 3.0]
         elif kind == "capture":
             self.banner = [f"{C.FACTION_NAMES[e[3]]}, {e[4]} 점령!", shade(C.FACTION_COLORS[e[3]], 1.6), 2.6]
 
@@ -70,6 +77,9 @@ class GameView:
         for f in self.fx:
             f[0] -= dt
         self.fx = [f for f in self.fx if f[0] > 0]
+        for z in self.zones:
+            z[0] -= dt
+        self.zones = [z for z in self.zones if z[0] > 0]
         for line in self.log:
             line[2] -= dt
         self.log = [line for line in self.log if line[2] > 0]
@@ -257,6 +267,7 @@ class Renderer:
             if city["owner"] in (state["me"], state["foe"]):
                 self._territory(surface, city, clock)
         self._paths(surface, view, state, selected)
+        self._zones(surface, view)
 
         things = [(c["y"] + (30 if c["hq"] else 20), 0, c) for c in state["c"]]
         things += [(view.pos[a["id"]][1], 1, a) for a in state["a"]]
@@ -412,6 +423,45 @@ class Renderer:
         text(surface, a["n"], (sx, top), GOLD if a["id"] == selected else CREAM, anchor="center",
              outline=shade(C.FACTION_COLORS[a["f"]], 0.3))
         bar(surface, (sx - 15, top + 8, 30, 3), a["t"] / a["max"], color)
+        for i, word in enumerate(a.get("st", ())[:3]):
+            hue = {"화염": (255, 150, 60), "둔화": (140, 190, 255), "기절": (255, 230, 110), "약화": (190, 190, 200),
+                   "분노": (255, 100, 90), "방어": (120, 210, 250)}[word]
+            text(surface, word, (sx, top + 14 + i * 11), hue, anchor="center", outline=INK)
+
+    def _zones(self, surface, view):
+        """도술·계략의 효과: 불길, 물, 안개, 호통, 치유."""
+        palette = {"fire": (255, 110, 30), "flood": (70, 140, 220), "fog": (196, 200, 214), "roar": (255, 226, 120),
+                   "stun": (255, 226, 120), "heal": (120, 230, 130), "rage": (236, 70, 60), "guard": (110, 200, 240)}
+        clock = view.clock
+        for life, total, kind, x, y, r, _ in view.zones:
+            sx, sy = self.screen_of(x, y)
+            if not (-r < sx < W + r and -r < sy < H + r):
+                continue
+            color = palette.get(kind, GOLD)
+            fade = max(0.0, min(1.0, life / 1.0, (total - life) / 0.4 + 0.25))
+            w, h = int(r * 2), int(r * 1.3)
+            layer = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.ellipse(layer, (*color, int(60 * fade)), (0, 0, w, h))
+            pygame.draw.ellipse(layer, (*color, int(150 * fade)), (0, 0, w, h), 2)
+            for i in range(26 if r > 60 else 8):
+                ang = i * 2.399 + (clock * 0.4 if kind == "fog" else 0)
+                rad = (0.15 + (i * 0.37) % 0.8) * r
+                px, py = w / 2 + math.cos(ang) * rad, h / 2 + math.sin(ang) * rad * 0.65
+                beat = (clock * 1.7 + i * 0.31) % 1.0
+                if kind in ("fire", "rage"):
+                    top = py - 4 - beat * 14
+                    pygame.draw.line(layer, (255, 220 - int(beat * 120), 60, int(230 * fade)), (px, py), (px, top), 2)
+                elif kind in ("flood",):
+                    pygame.draw.line(layer, (200, 230, 255, int(200 * fade)), (px - 5, py), (px + 5, py))
+                elif kind == "fog":
+                    pygame.draw.ellipse(layer, (236, 238, 246, int(90 * fade)), (px - 9, py - 4, 18, 8))
+                elif kind == "heal":
+                    pygame.draw.line(layer, (200, 255, 200, int(220 * fade)), (px, py - beat * 12), (px, py - beat * 12 - 4))
+                else:
+                    ring = beat * r * 0.9
+                    pygame.draw.ellipse(layer, (*color, int(120 * fade * (1 - beat))),
+                                        (w / 2 - ring, h / 2 - ring * 0.65, ring * 2, ring * 1.3), 1)
+            surface.blit(layer, (sx - w // 2, sy - h // 2))
 
     def _combat(self, surface, view, state):
         for a in state["a"]:

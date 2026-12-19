@@ -103,16 +103,16 @@ COUNTER_BONUS = 1.3
 _ALL = (SHU, WEI, WU)
 _WARS = {
     "yellow": dict(
-        name="황건적 토벌", year=184, theme="plain", level=1, spot=(262, 84),
+        name="황건적 토벌", year=184, theme="plain", by={SHU: 0, WEI: 0, WU: 0}, level=1, spot=(262, 84),
         mine={SHU: {SHU: ("관우", "장비"), HAN: ("황보숭", "주준", "노식")},
               WEI: {WEI: ("하후돈", "조인", "조홍"), HAN: ("황보숭", "주준", "노식")},
               WU: {WU: ("정보", "황개", "한당"), HAN: ("황보숭", "주준", "노식")}},
-        against={YELLOW: ("장각", "장보", "장량", "관해", "파재")},
+        against={YELLOW: ("장각", "장보", "장량", "관해", "파재", "장만성", "팽탈")},
         story="누런 두건의 무리가 고을을 불태우고 있습니다. 조정의 관군과 힘을 합쳐 첫 공을 세울 때입니다.",
         hq={SHU: "탁현", WEI: "영천", WU: "장사", YELLOW: "광종"},
         forts=("거록", "곡양", "업성", "광평", "청하", "한단", "영도")),
     "bowang": dict(
-        name="박망파 전투", year=202, theme="forest", level=1, spot=(214, 172),
+        name="박망파 전투", year=202, theme="forest", by={WEI: 0}, level=1, spot=(214, 172),
         teams=({SHU: ("관우", "장비", "조운", "유봉")}, {WEI: ("하후돈", "우금", "이전")}),
         story="신야의 북쪽, 우거진 비탈. 북방의 선봉이 남쪽을 엿보고 있습니다.",
         hq={SHU: "신야", WEI: "허창"}, forts=("박망", "육양", "무음", "박망파", "섭현", "엽성", "노양")),
@@ -173,7 +173,7 @@ _WARS = {
         story="황제를 칭하다 무너진 원술의 잔당이 환성에 남았습니다. 회남의 곡식을 거두십시오.",
         hq={WU: "강도", YUANSHU: "환성"}, forts=("역양", "서현", "당도", "역수", "여강", "육안", "수춘")),
     "guandu": dict(
-        name="관도 대전", year=200, theme="autumn", level=3, spot=(270, 120),
+        name="관도 대전", year=200, theme="autumn", level=2, spot=(270, 120),
         teams=({WEI: ("하후돈", "하후연", "조인", "조홍", "허저", "서황", "장료", "우금")},
                {YUAN: ("안량", "문추", "장합", "고람", "순우경", "원담", "원상")}),
         story="하북의 대군이 황하를 넘어옵니다. 군량 창고 오소를 불태우는 쪽이 천하를 얻습니다.",
@@ -200,7 +200,7 @@ _WARS = {
         story="파양의 물가에 도적의 성채가 늘어섰습니다. 물길을 끼고 돌아 들어가십시오.",
         hq={WU: "시상", SHANYUE: "파양"}, forts=("팽택", "역릉", "해혼", "마둔채", "보둔채", "여간", "낙평")),
     "xinye": dict(
-        name="신야 전투", year=207, theme="plain", level=1, spot=(196, 188),
+        name="신야 전투", year=207, theme="plain", by={WEI: 0}, level=1, spot=(196, 188),
         teams=({SHU: ("관우", "장비", "조운", "유봉")}, {WEI: ("조인", "이전", "악진", "우금")}),
         story="조인의 대군이 신야로 밀려옵니다. 작은 성에서 큰 군대를 맞아야 합니다.",
         hq={SHU: "신야", WEI: "번성"}, forts=("호양", "조양", "등현", "백하", "육수", "산도", "양현")),
@@ -217,7 +217,7 @@ _WARS = {
         story="선친의 원수 황조가 강하를 지키고 있습니다. 강을 거슬러 올라 결판을 내십시오.",
         hq={WU: "시상", LIUBIAO: "강하"}, forts=("심양", "기춘", "서릉", "면구", "하치", "안륙", "사선")),
     "changban": dict(
-        name="장판파 전투", year=208, theme="autumn", level=2, spot=(206, 214),
+        name="장판파 전투", year=208, theme="autumn", by={WEI: 0}, level=2, spot=(206, 214),
         teams=({SHU: ("장비", "조운", "미방", "유봉")}, {WEI: ("조진", "조휴", "문빙", "허저", "조홍")}),
         story="백성을 거느린 피난길을 정예 기병이 덮쳤습니다. 다리와 언덕이 승부를 가릅니다.",
         hq={SHU: "강진", WEI: "양양"}, forts=("당양", "의성", "편현", "장판교", "임저", "중려", "남장")),
@@ -229,8 +229,8 @@ _WARS = {
         hq={WU: "적벽", SHU: "하구", WEI: "오림"}, forts=("번구", "포기", "주릉", "화용", "파구", "강릉", "한양")),
     # ------------------------------------------------------------ 외전 (적벽을 이기면 열린다)
     "nanjun": dict(
-        name="남군 전투", year=209, theme="river", level=3, spot=(222, 228), extra=True,
-        teams=({WU: ("주유", "감녕", "능통", "정보", "한당", "여몽")}, {WEI: ("조인", "조홍", "우금", "악진")}),
+        name="남군 전투", year=209, theme="river", by={WEI: 0}, level=3, spot=(222, 228), extra=True,
+        teams=({WU: ("주유", "감녕", "능통", "정보", "한당", "여몽")}, {WEI: ("조인", "조홍", "우금", "악진", "서황", "만총" if False else "장합")}),
         story="적벽의 승세를 몰아 장강 북쪽의 요충 남군을 칩니다. 조인이 성을 굳게 지킵니다.",
         hq={WU: "적벽", WEI: "남군"}, forts=("이릉", "의도", "화용", "강릉", "공안", "송자", "유양")),
     "weishui": dict(
@@ -286,18 +286,110 @@ _WARS = {
         story="큰비로 한수가 넘칩니다. 관우의 수군이 칠군을 물에 잠기게 합니다.",
         hq={SHU: "양양", WEI: "번성"}, forts=("공안", "남군", "맥성", "당양", "영릉", "선성", "상용")),
     "jingzhou": dict(
-        name="형주 쟁탈전", year=219, theme="river", level=3, spot=(178, 252), extra=True,
+        name="형주 쟁탈전", year=219, theme="river", by={SHU: 0}, level=3, spot=(178, 252), extra=True,
         teams=({SHU: ("관우", "관평", "주창", "요화", "미방", "부사인")},
                {WU: ("여몽", "육손", "주환", "반장", "한당", "장흠", "정봉")}),
         story="천하의 허리 형주. 동맹의 약속은 이미 강물에 흘러갔습니다.",
         hq={SHU: "강릉", WU: "육구"}, forts=("공안", "지강", "임저", "맥성", "익양", "장사", "파릉")),
     "yiling": dict(
-        name="이릉 대전", year=222, theme="forest", by={WU: 2}, level=3, spot=(140, 238), extra=True,
+        name="이릉 대전", year=222, theme="forest", by={SHU: 0, WU: 2}, level=3, spot=(140, 238), extra=True,
         teams=({SHU: ("황권", "풍습", "장남", "오반", "요화", "관흥", "장포", "부동")},
                {WU: ("육손", "주연", "반장", "서성", "주환", "정봉", "손환", "한당")}),
         story="장강 기슭 칠백 리에 진영이 늘어섰습니다. 숲 속의 불길을 조심하십시오.",
         hq={SHU: "백제성", WU: "이도"}, forts=("무협", "자귀", "건평", "효정", "한산", "이릉", "지강")),
 }
+
+# ---------------------------------------------------------------- 도술과 계략 (삼국지의 이야기에서)
+# 장수 개인의 재주: 싸우는 중에 조건이 맞으면 저절로 펼쳐지고, 다시 쓰기까지 cd 초가 걸린다.
+# kind: fog 안개·폭풍(둔화+약화), fire 화계, roar 호통(기절), rage 분노(공격 상승),
+#       guard 사수(받는 피해 감소), heal 치유.  radius 범위, secs 지속, power 세기
+SKILLS = {
+    "장각": dict(title="태평요술", kind="fog", cd=45, radius=230, secs=10, power=0.6, min=2,
+                 text="폭풍우와 안개가 몰아쳐 적의 발이 묶이고 힘이 빠진다."),
+    "장보": dict(title="지공장군의 화염부", kind="fire", cd=50, radius=170, secs=7, power=150, min=2, reach=260,
+                 text="부적이 불꽃이 되어 적진에 쏟아진다."),
+    "장량": dict(title="인공장군의 부수", kind="heal", cd=40, radius=210, secs=0, power=900, min=2,
+                 text="부적 태운 물을 마신 황건군이 다시 일어선다."),
+    "관해": dict(title="황건의 광신", kind="rage", cd=45, radius=0, secs=10, power=1.5, text="눈이 뒤집힌 채 돌진한다."),
+    "장만성": dict(title="황건의 광신", kind="rage", cd=50, radius=0, secs=9, power=1.4, text="신도들이 죽음을 두려워하지 않는다."),
+    "파재": dict(title="흑산의 주술", kind="fog", cd=55, radius=190, secs=8, power=0.7, min=2,
+                 text="붉은 안개가 번져 군사들이 휘청인다."),
+    "장비": dict(title="장판교의 호통", kind="roar", cd=70, radius=170, secs=5, min=2,
+                 text="천지를 울리는 고함에 적병이 얼어붙는다."),
+    "관우": dict(title="청룡언월도의 위엄", kind="rage", cd=55, radius=0, secs=9, power=1.35, text="청룡도가 번뜩이며 적을 휩쓴다."),
+    "조운": dict(title="칠진칠출", kind="guard", cd=60, radius=0, secs=9, power=0.45, text="상산 조자룡이 포위를 뚫고 나아간다."),
+    "마초": dict(title="서량 철기의 돌격", kind="rage", cd=55, radius=0, secs=8, power=1.4, text="비단 마초의 기병이 바람처럼 몰아친다."),
+    "여포": dict(title="천하무쌍", kind="rage", cd=50, radius=0, secs=10, power=1.6, text="방천화극이 돌 때마다 적장이 쓰러진다."),
+    "허저": dict(title="호치의 맹공", kind="rage", cd=60, radius=0, secs=9, power=1.4, text="웃통을 벗고 적진으로 뛰어든다."),
+    "황충": dict(title="노익장", kind="rage", cd=60, radius=0, secs=9, power=1.35, text="백발의 노장이 활을 당겨 적장을 겨눈다."),
+    "주유": dict(title="주유의 화계", kind="fire", cd=70, radius=180, secs=8, power=150, min=2, reach=260,
+                 text="강바람을 타고 불화살이 날아간다."),
+    "육손": dict(title="육손의 화공", kind="fire", cd=75, radius=190, secs=8, power=160, min=2, reach=260,
+                 text="풀과 나무를 태우는 불길이 번진다."),
+    "감녕": dict(title="백기 야습", kind="rage", cd=60, radius=0, secs=8, power=1.4, text="방울 소리와 함께 적진을 휘젓는다."),
+    "장료": dict(title="팔백 돌격", kind="rage", cd=65, radius=0, secs=9, power=1.5, text="적진 한복판으로 말을 몰아 돌파한다."),
+    "손책": dict(title="소패왕의 용맹", kind="rage", cd=55, radius=0, secs=9, power=1.4, text="강동의 소패왕이 선두에서 칼을 휘두른다."),
+    "손견": dict(title="강동의 호랑이", kind="rage", cd=55, radius=0, secs=9, power=1.4, text="붉은 두건을 펄럭이며 돌진한다."),
+    "방덕": dict(title="관을 지고 싸우다", kind="rage", cd=60, radius=0, secs=9, power=1.5, text="죽음을 각오한 일격이 날아든다."),
+    "장로": dict(title="오두미도의 귀졸", kind="fog", cd=55, radius=200, secs=9, power=0.65, min=2,
+                 text="귀졸이 외는 주문에 군사들이 겁을 먹는다."),
+    "화웅": dict(title="관서의 용장", kind="rage", cd=60, radius=0, secs=9, power=1.35, text="동탁군 제일의 맹장이 칼을 휘두른다."),
+    "안량": dict(title="하북의 상장", kind="rage", cd=60, radius=0, secs=9, power=1.35, text="원소군 제일의 용장이 앞장선다."),
+    "문추": dict(title="하북의 상장", kind="rage", cd=60, radius=0, secs=9, power=1.35, text="원소군의 또 한 명의 용장이 달려든다."),
+}
+
+# 전쟁마다 정해진 계략 (by 의 편이 쓴다. 군주가 그 편이면 아군을 돕고, 아니면 적이 쓴다)
+# kind: fire 화공, flood 수공, stun 기절, weaken 적 약화, slow 적 둔화, inspire 아군 고무,
+#       supply 적 군량 불태움, reinforce 증원(troops)
+PLOTS = {
+    "yellow": [
+        dict(by=YELLOW, at=110, kind="reinforce", title="황건의 봉기", text="각지의 신도들이 누런 두건을 두르고 몰려든다.",
+             troops=[("황건 역사", 84, 74, "spear"), ("황건 신도", 80, 70, "bow")]),
+        dict(by=YELLOW, at=230, kind="reinforce", title="황건의 봉기", text="청주와 서주의 황건 무리가 합류한다.",
+             troops=[("황건 역사", 86, 76, "cav")]),
+        dict(by=YELLOW, at=360, kind="weaken", title="황천당립", text="하늘이 바뀌었다는 주문에 관군의 사기가 꺾인다.",
+             power=0.8, secs=50),
+    ],
+    "bowang": [dict(by=SHU, at=75, kind="fire", title="제갈량의 화계", radius=210, power=150, secs=9,
+                    text="박망파 숲 속에 숨겨 둔 불씨가 터져 하후돈의 군사를 덮친다.")],
+    "xinye": [dict(by=SHU, at=95, kind="fire", title="제갈량의 신야 화공", radius=220, power=150, secs=9,
+                   text="성 안에 유인된 조인의 군사 위로 불화살이 쏟아진다.")],
+    "changban": [dict(by=SHU, at=70, kind="stun", title="장판교의 사자후", radius=240, secs=6,
+                      text="다리 위의 장비가 눈을 부릅뜨자 추격하던 기병이 멈춰 선다.")],
+    "chibi": [
+        dict(by=WU, at=45, kind="slow", title="방통의 연환계", power=0.65, secs=150,
+             text="전선을 쇠사슬로 묶은 조조의 함대가 느려지고 흔들린다."),
+        dict(by=WU, at=100, kind="fire", title="황개의 화선과 동남풍", radius=300, power=230, secs=12,
+             text="거짓 항복한 황개의 불배가 동남풍을 타고 조조의 함대를 삼킨다."),
+        dict(by=WU, at=170, kind="fire", title="적벽의 불길", radius=260, power=200, secs=10,
+             text="강 위의 불길이 육지의 진영까지 번진다."),
+    ],
+    "guandu": [dict(by=WEI, at=130, kind="supply", title="오소 기습", power=4500,
+                    text="조조가 직접 오소의 군량 창고를 불태워 원소군이 굶주린다."),
+               dict(by=WEI, at=135, kind="fire", title="오소의 불길", radius=220, power=140, secs=9,
+                    text="순우경이 지키던 군량 더미가 타오른다.")],
+    "xiapi": [dict(by=WEI, at=90, kind="flood", title="사수와 기수의 수공", radius=240, power=110, secs=10,
+                   text="물길을 끌어 하비성 일대가 물바다가 된다.")],
+    "fancheng": [dict(by=SHU, at=95, kind="flood", title="관우의 칠군수몰", radius=280, power=140, secs=12,
+                      text="큰비로 불어난 한수가 위의 칠군을 휩쓴다.")],
+    "yiling": [dict(by=WU, at=170, kind="fire", title="육손의 연영 화공", radius=280, power=160, secs=12,
+                    text="칠백 리 숲의 진영이 불길에 휩싸인다.")],
+    "weishui": [dict(by=WEI, at=90, kind="weaken", title="가후의 이간계", power=0.75, secs=70,
+                     text="마초와 한수가 서로를 의심하며 서량군의 손발이 어긋난다.")],
+    "hanzhong": [dict(by=SHU, at=140, kind="stun", title="조운의 공성계", radius=280, secs=7,
+                      text="빈 진영의 문을 활짝 열어 두자 위군이 복병을 의심해 멈춘다.")],
+    "dingjun": [dict(by=SHU, at=60, kind="inspire", title="법정의 지휘", power=1.3, secs=45,
+                     text="높은 산 위에서 흔드는 깃발에 촉군의 사기가 하늘을 찌른다.")],
+    "jiameng": [dict(by=LIUZHANG, at=80, kind="weaken", title="낙봉파의 매복", power=0.85, secs=40,
+                     text="좁은 길목에 숨어 있던 복병이 화살을 퍼붓는다.")],
+    "xuzhou": [dict(by=WEI, at=100, kind="inspire", title="복수의 군세", power=1.25, secs=40,
+                    text="아버지의 원수를 갚으려는 조조군의 기세가 사납다.")],
+    "yangping": [dict(by=ZHANGLU, at=70, kind="weaken", title="오두미도의 주문", power=0.8, secs=45,
+                      text="신도들이 외는 주문이 산골짜기에 울려 퍼진다.")],
+}
+for _key, _plots in PLOTS.items():
+    _WARS[_key]["plots"] = _plots
+
 FINAL_WAR = "chibi"                             # 본편의 마지막 전쟁
 
 

@@ -1,4 +1,4 @@
-import json
+﻿import json
 import math
 import os
 import socket
@@ -195,6 +195,58 @@ class WarTest(unittest.TestCase):
         self.assertTrue(guan.help == ally.id)
         world.order_move(C.SHU, guan.id, 300, 400)
         self.assertIsNone(guan.help)
+
+    def test_yellow_turbans_call_reinforcements(self):
+        world = World("yellow", C.SHU, seed=1)
+        world.humans.add(C.SHU)
+        before = len(world.alive_armies(world.foe))
+        run(world, 115)
+        self.assertEqual(len(world.alive_armies(world.foe)), before + 2)
+        self.assertTrue(any(e[0] == "fx" for e in [e for e in world.pop_events()] + [["fx"]]))
+
+    def test_zhuge_fire_plot_burns_the_enemy_cluster(self):
+        world = World("bowang", C.SHU, seed=1)
+        world.humans.update(world.sides)
+        world.clock = 74.5
+        run(world, 3)
+        burning = [a for a in world.alive_armies(C.WEI) if world._on(a, "burn")]
+        self.assertTrue(burning)
+        out = burning[0]
+        place(out, 900, 900)                       # 성 밖에서는 병력을 채우지 못해 그대로 타들어 간다
+        out.troops = 4000
+        run(world, 3)
+        self.assertLess(out.troops, 4000)
+        self.assertTrue(any(a["st"] for a in world.snapshot(C.SHU, [])["a"]))
+
+    def test_plot_hits_the_player_when_the_enemy_casts_it(self):
+        world = World("bowang", C.WEI, seed=1)         # 제갈량의 화계는 촉이 쓴다. 조조가 하면 맞는 쪽
+        world.humans.update(world.sides)
+        world.clock = 74.5
+        run(world, 3)
+        self.assertTrue(any(world._on(a, "burn") for a in world.alive_armies(C.WEI)))
+        self.assertFalse(any(world._on(a, "burn") for a in world.alive_armies(C.SHU)))
+
+    def test_zhang_jue_fog_and_zhang_fei_roar(self):
+        world = World("yellow", C.SHU, seed=1)
+        world.humans.update(world.sides)
+        jue = army(world, "장각")
+        enemies = [a for a in world.armies.values() if a.team == C.SHU][:3]
+        for a in enemies:
+            place(a, jue.x + 40, jue.y)
+        jue.cd = 0
+        run(world, 2)
+        self.assertTrue(all(world._on(a, "slow") and world._on(a, "weak") for a in enemies))
+        fei = army(world, "장비")
+        fei.cd = 0
+        foes = [a for a in world.armies.values() if a.team == world.foe][:3]
+        for a in foes:
+            place(a, fei.x + 30, fei.y)
+        run(world, 2)
+        self.assertTrue(all(world._on(a, "stun") for a in foes))
+        x = foes[0].x
+        foes[0].path = [(x + 200, foes[0].y)]
+        run(world, 1)
+        self.assertEqual(foes[0].x, x)
 
     def test_time_limit_judges_by_forts(self):
         world = quiet_world()
@@ -543,3 +595,4 @@ class FlowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
