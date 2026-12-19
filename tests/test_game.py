@@ -659,6 +659,98 @@ class FlowTest(unittest.TestCase):
         self.assertFalse(world._on(guan, "rage"))         # 두 번째는 없다
 
 
+class SlotTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        pygame.init()
+        cls.screen = open_window()
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.app = App(self.screen, "127.0.0.1", C.PORT, save_dir=self.folder.name)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def frames(self, seconds, step=0.05):
+        for _ in range(int(seconds / step)):
+            self.app.update(step)
+            self.app.draw()
+
+    def test_title_then_slots_then_new_game(self):
+        app = self.app
+        self.assertIsInstance(app.scene, scenes.Title)
+        self.frames(0.3)
+        self.app.draw()
+        self.assertEqual(tuple(self.screen.get_at((5, 5)))[:3], (255, 255, 255))     # 처음에는 흰 화면
+        self.frames(2.0)
+        click(app, scenes.Title.START.center)
+        self.frames(0.6)
+        self.assertIsInstance(app.scene, scenes.Slots)
+        self.assertEqual(app.scene.saves, [None, None, None])
+        click(app, scenes.Slots.CARDS[1].center)                     # 빈 칸을 누르면 새로 시작
+        self.frames(0.6)
+        self.assertIsInstance(app.scene, scenes.Story)
+        self.assertEqual(app.slot, 2)
+        app.campaign.faction = C.WEI
+        app.campaign.save()
+        self.assertTrue(os.path.exists(os.path.join(self.folder.name, "slot2.json")))
+
+    def test_continue_and_delete_a_slot(self):
+        path = os.path.join(self.folder.name, "slot3.json")
+        saved = Campaign(path)
+        saved.faction = C.WU
+        saved.record["cleared"] = ["yellow"]
+        saved.save()
+        app = self.app
+        app.switch("slots")
+        self.assertIsNone(app.scene.saves[0])
+        self.assertEqual(app.scene.saves[2].faction, C.WU)
+        click(app, scenes.Slots.DELETES[2].center)                    # 삭제 → 물음 → 아니오
+        self.assertIsNotNone(app.scene.dialog)
+        click(app, scenes.Scene.NO.center)
+        self.assertIsNone(app.scene.dialog)
+        self.assertTrue(os.path.exists(path))
+        click(app, scenes.Slots.DELETES[2].center)                    # 삭제 → 예
+        click(app, scenes.Scene.YES.center)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(app.scene.saves, [None, None, None])
+
+    def test_open_saved_slot_goes_to_base_and_restart_asks_first(self):
+        path = os.path.join(self.folder.name, "slot1.json")
+        saved = Campaign(path)
+        saved.faction = C.SHU
+        saved.tutorial_done = True
+        saved.record["cleared"] = ["yellow"]
+        saved.save()
+        app = self.app
+        app.switch("slots")
+        click(app, scenes.Slots.CARDS[0].center)
+        self.frames(0.6)
+        self.assertIsInstance(app.scene, scenes.Base)
+        click(app, scenes.Base.STORY.center)                          # 이야기 다시 → 물음
+        self.assertIn("다시 시작할까요", app.scene.dialog[0])
+        click(app, scenes.Scene.NO.center)
+        self.assertEqual(app.campaign.record["cleared"], ["yellow"])
+        click(app, scenes.Base.STORY.center)
+        click(app, scenes.Scene.YES.center)
+        self.frames(0.6)
+        self.assertIsInstance(app.scene, scenes.Story)
+        self.assertIsNone(app.campaign.faction)
+        self.assertFalse(app.campaign.tutorial_done)                  # 책사의 가르침이 다시 나온다
+        self.assertEqual(app.campaign.records[C.SHU], {"cleared": [], "slain": []})
+
+    def test_old_single_save_moves_to_slot_one(self):
+        old = os.path.join(self.folder.name, "campaign.json")
+        saved = Campaign(old)
+        saved.faction = C.WEI
+        saved.save()
+        app = App(self.screen, "127.0.0.1", C.PORT, save_dir=self.folder.name)
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(Campaign.peek(app.slot_path(1)).faction, C.WEI)
+
+
 if __name__ == "__main__":
     unittest.main()
 

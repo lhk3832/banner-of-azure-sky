@@ -319,19 +319,44 @@ class Battle(scenes.Scene):
 class App:
     """화면 흐름을 맡는다. 장면 사이는 어둡게 넘어간다."""
 
-    def __init__(self, screen, host, port, save_path=os.path.join("saves", "campaign.json")):
+    def __init__(self, screen, host, port, save_path=None, save_dir="saves"):
         self.screen = screen
         self.host, self.port = host, port
-        self.campaign = Campaign(save_path)
+        self.save_dir = save_dir
+        self.slot = None
         self.clock = 0.0
         self.mouse = (-1, -1)
         self.message = ""
         self.running = True
         self.fade = FADE            # 남은 밝아지는 시간
         self.pending = None         # (장면 이름, 인자, 남은 어두워지는 시간)
-        self.scene = self._make("story" if self.campaign.faction is None else "base", None)
+        if save_path:               # 파일 하나를 바로 쓰는 방식 (시험·화면 저장용)
+            self.campaign = Campaign(save_path)
+            self.scene = self._make("story" if self.campaign.faction is None else "base", None)
+        else:
+            self.campaign = Campaign()
+            self._migrate()
+            self.fade = 0.0
+            self.scene = self._make("title", None)
+
+    def slot_path(self, number):
+        return os.path.join(self.save_dir, f"slot{number}.json")
+
+    def _migrate(self):
+        """예전의 하나뿐이던 저장 파일은 저장칸 1로 옮긴다."""
+        old = os.path.join(self.save_dir, "campaign.json")
+        if os.path.exists(old) and not os.path.exists(self.slot_path(1)):
+            os.replace(old, self.slot_path(1))
+
+    def open_slot(self, number):
+        self.slot = number
+        self.campaign = Campaign(self.slot_path(number))
 
     def _make(self, name, arg):
+        if name == "title":
+            return scenes.Title(self, arg == "back")
+        if name == "slots":
+            return scenes.Slots(self)
         if name == "story":
             return scenes.Story(self)
         if name == "lord" or self.campaign.faction is None:

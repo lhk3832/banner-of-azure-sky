@@ -8,6 +8,7 @@ import pygame
 from . import art
 from . import config as C
 from .pixel import (CREAM, GOLD, H, INK, MUTED, RED, W, button, gradient, panel, scaled, shade, text, width, wrap)
+from .campaign import Campaign
 from .world import josa
 
 ENTER = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
@@ -76,9 +77,41 @@ def tent(surface, x, y, w, color):
 
 
 class Scene:
+    YES = pygame.Rect(W // 2 - 86, 200, 78, 28)
+    NO = pygame.Rect(W // 2 + 8, 200, 78, 28)
+
     def __init__(self, app):
         self.app = app
         self.t = 0.0
+        self.dialog = None                  # (물음, 예를 눌렀을 때 할 일)
+
+    def ask(self, message, yes):
+        self.dialog = (message, yes)
+
+    def dialog_event(self, e):
+        """예·아니오 창이 떠 있으면 모든 입력을 여기서 받는다. 받았으면 True."""
+        if not self.dialog:
+            return False
+        if self.clicked(e, self.YES) or self.key(e, pygame.K_y):
+            yes, self.dialog = self.dialog[1], None
+            yes()
+        elif self.clicked(e, self.NO) or self.key(e, pygame.K_n, pygame.K_ESCAPE):
+            self.dialog = None
+        return True
+
+    def dialog_draw(self, surface):
+        if not self.dialog:
+            return
+        veil = pygame.Surface((W, H), pygame.SRCALPHA)
+        veil.fill((8, 6, 14, 170))
+        surface.blit(veil, (0, 0))
+        box = pygame.Rect(W // 2 - 170, 118, 340, 124)
+        panel(surface, box)
+        lines = [part for chunk in self.dialog[0].split("\n") for part in wrap(chunk, box.w - 30)]
+        for i, line in enumerate(lines[:4]):
+            text(surface, line, (box.centerx, box.y + 16 + i * 18), GOLD if i == 0 else CREAM, anchor="center")
+        button(surface, self.YES, "예", self.hover(self.YES), "red")
+        button(surface, self.NO, "아니오", self.hover(self.NO), "wood")
 
     def update(self, dt):
         self.t += dt
@@ -261,7 +294,7 @@ class Base(Scene):
     GO = pygame.Rect(236, H - 38, 168, 30)
     STORY = pygame.Rect(8, H - 34, 96, 24)
     LORD = pygame.Rect(110, H - 34, 96, 24)
-    RESET = pygame.Rect(W - 104, H - 34, 96, 24)
+    SLOTS = pygame.Rect(W - 104, H - 34, 96, 24)
     MEMORY = pygame.Rect(W - 210, H - 34, 96, 24)
     SPOTS = [(40, 262), (108, 262), (176, 262), (464, 262), (532, 262), (600, 262), (74, 310), (566, 310)]
 
@@ -269,7 +302,6 @@ class Base(Scene):
         super().__init__(app)
         self.faction = app.campaign.faction
         self.speech = None                  # (말한 사람, 말, x, y, 남은 시간)
-        self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
         upcoming = app.campaign.next_war()
         self.year = C.base_year(self.faction, upcoming)
         art.set_era(self.year)
@@ -294,21 +326,24 @@ class Base(Scene):
         return [(name, *spot) for name, spot in zip(self.staff, self.SPOTS)] + [
             (self.advisor, 372, 262), (C.LORD_NAMES[self.faction], 320, 268)]
 
+    def restart_story(self):
+        self.app.campaign.restart()
+        self.app.go("story")
+
     def event(self, e):
+        if self.dialog_event(e):
+            return
         if self.clicked(e, self.GO) or self.key(e, *ENTER):
             self.app.go("wars")
         elif self.clicked(e, self.MEMORY):
             self.app.go("memory")
         elif self.clicked(e, self.STORY):
-            self.app.go("story")
+            self.ask("이야기를 다시 시작할까요?\n이 저장칸의 진행이 모두 처음으로 돌아가고\n책사의 가르침도 다시 시작됩니다.",
+                     self.restart_story)
         elif self.clicked(e, self.LORD):
             self.app.go("lord")
-        elif self.clicked(e, self.RESET):
-            if self.armed > 0:
-                self.app.campaign.reset()
-                self.app.go("base")
-            else:
-                self.armed = 2.5
+        elif self.clicked(e, self.SLOTS):
+            self.app.go("slots")
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for name, x, y in self.people():
                 if pygame.Rect(x - 20, y - 66, 40, 70).collidepoint(e.pos):
@@ -321,7 +356,6 @@ class Base(Scene):
 
     def update(self, dt):
         super().update(dt)
-        self.armed -= dt
         if self.speech:
             name, line, x, y, left = self.speech
             self.speech = (name, line, x, y, left - dt) if left > dt else None
@@ -371,7 +405,7 @@ class Base(Scene):
                     kind = "spear" if x0 < 300 else "bow"
                     image = art.soldier(faction, kind, (drill + row) % 2, 1 if x0 < 300 else -1)
                     surface.blit(image, (x0 + i * 15 + row * 6, 196 + row * 17 - (drill if i % 2 else 0)))
-        record = self.app.campaign.record
+        record = self.app.campaign.records[faction]
         for name, x, y in sorted(self.people(), key=lambda p: p[2]):
             shadow(surface, x, y, 17)
             bob = int((clock * 1.5 + x * 0.07) % 2)
@@ -396,7 +430,8 @@ class Base(Scene):
         button(surface, self.STORY, "이야기 다시", self.hover(self.STORY), "wood")
         button(surface, self.LORD, "군주 바꾸기", self.hover(self.LORD), "wood")
         button(surface, self.MEMORY, "회 상", self.hover(self.MEMORY), "wood")
-        button(surface, self.RESET, "한 번 더!" if self.armed > 0 else "처음부터", self.hover(self.RESET), "wood")
+        button(surface, self.SLOTS, "저장칸", self.hover(self.SLOTS), "wood")
+        self.dialog_draw(surface)
 
     def _bubble(self, surface, name, line, x, y):
         lines = wrap(f"{name}: {line}", 190)
@@ -736,3 +771,126 @@ class Result(Scene):
                     pygame.draw.line(surface, RED, (px + 1, py + 1), (px + 24, py + 24), 2)
                 text(surface, name[:3], (px + 13, py + 34), CREAM, anchor="center")
         button(surface, self.BACK, "기지로 돌아가기", self.hover(self.BACK))
+
+
+# ------------------------------------------------------------------ 처음 화면
+class Title(Scene):
+    WHITE = 0.9                                   # 흰 화면이 머무는 시간
+    START = pygame.Rect(W // 2 - 74, 252, 148, 36)
+
+    def __init__(self, app, quick=False):
+        super().__init__(app)
+        if quick:
+            self.t = self.WHITE + 1.0             # 돌아왔을 때는 흰 화면을 건너뛴다
+
+    def go(self):
+        if self.t > self.WHITE + 0.6:
+            self.app.go("slots")
+
+    def event(self, e):
+        if self.clicked(e, self.START) or self.key(e, *ENTER):
+            self.go()
+
+    def _art(self):
+        image = pygame.Surface((W, H))
+        gradient(image, (0, 0, W, H), [(0, (30, 74, 156)), (0.55, (112, 170, 226)), (0.8, (214, 232, 244))])
+        rng = random.Random(21)
+        for _ in range(7):
+            x, y = rng.randrange(W), rng.randrange(20, 150)
+            for dx, dy, r in ((0, 0, 12), (16, -6, 16), (34, 0, 12)):
+                pygame.draw.circle(image, (236, 244, 250), (x + dx, y + dy), r)
+        mountains(image, 250, (96, 128, 176), 4, 96, 90)
+        mountains(image, 276, (64, 104, 110), 7, 60, 60)
+        pygame.draw.rect(image, (78, 120, 78), (0, 276, W, H))
+        for _ in range(260):
+            x, y = rng.randrange(W), rng.randrange(278, H)
+            pygame.draw.line(image, rng.choice([(60, 100, 64), (96, 140, 84)]), (x, y), (x + 2, y))
+        return image
+
+    def draw(self, surface):
+        if self.t < self.WHITE:
+            surface.fill((255, 255, 255))
+            return
+        surface.blit(once("title_art", self._art), (0, 0))
+        step = int(self.app.clock * 4) % 2
+        for faction, x, h in zip(C.FACTIONS, (150, 320, 490), (54, 64, 54)):
+            flag = once(("title_flag", faction, step, h), lambda: scaled(art.flag(faction, step, 40), 2))
+            surface.blit(flag, (x - flag.get_width() // 2, 276 - flag.get_height() + 6))
+        text(surface, "창천의 깃발", (W // 2, 112), (250, 226, 150), 6, anchor="center")
+        text(surface, "삼국지 픽셀 전략", (W // 2, 160), (236, 244, 250), 2, anchor="center")
+        fade = (self.t - self.WHITE) / 0.7
+        if fade < 1:                                         # 흰 화면에서 서서히 나타난다
+            veil = pygame.Surface((W, H))
+            veil.fill((255, 255, 255))
+            veil.set_alpha(int(255 * (1 - max(0.0, fade))))
+            surface.blit(veil, (0, 0))
+        elif self.t > self.WHITE + 0.6:
+            button(surface, self.START, "시작하기", self.hover(self.START), scale=2)
+
+
+# ------------------------------------------------------------------ 저장칸
+class Slots(Scene):
+    CARDS = [pygame.Rect(34 + i * 192, 62, 180, 232) for i in range(3)]
+    DELETES = [pygame.Rect(c.x + 10, c.bottom - 34, 70, 24) for c in CARDS]
+    BACK = pygame.Rect(W // 2 - 50, H - 40, 100, 28)
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.refresh()
+
+    def refresh(self):
+        self.saves = [Campaign.peek(self.app.slot_path(i + 1)) for i in range(3)]
+
+    def open(self, index):
+        self.app.open_slot(index + 1)
+        self.app.go("base" if self.saves[index] else "story")
+
+    def wipe(self, index):
+        self.saves[index].delete()
+        self.refresh()
+
+    def event(self, e):
+        if self.dialog_event(e):
+            return
+        if self.clicked(e, self.BACK) or self.key(e, pygame.K_ESCAPE):
+            self.app.go("title", "back")
+            return
+        for i, card in enumerate(self.CARDS):
+            if self.saves[i] and self.clicked(e, self.DELETES[i]):
+                self.ask(f"저장칸 {i + 1}의 기록을 지울까요?\n지운 기록은 되돌릴 수 없습니다.", lambda i=i: self.wipe(i))
+                return
+            if self.clicked(e, card):
+                self.open(i)
+                return
+
+    def draw(self, surface):
+        gradient(surface, (0, 0, W, H), [(0, (36, 24, 40)), (1, (92, 52, 46))])
+        text(surface, "저장칸을 고르십시오", (W // 2, 30), GOLD, 2, anchor="center")
+        for i, card in enumerate(self.CARDS):
+            save = self.saves[i]
+            lit = self.hover(card) and not self.dialog
+            r = card.move(0, -4 if lit else 0)
+            panel(surface, r, "wood")
+            color = C.FACTION_COLORS[save.faction] if save else (70, 56, 52)
+            pygame.draw.rect(surface, shade(color, 0.7 if lit else 0.45), r.inflate(-12, -12))
+            if lit:
+                pygame.draw.rect(surface, GOLD, r.inflate(2, 2), 2)
+            text(surface, f"저장칸 {i + 1}", (r.centerx, r.y + 18), GOLD, anchor="center")
+            if not save:
+                text(surface, "빈 칸", (r.centerx, r.y + 96), CREAM, 2, anchor="center")
+                text(surface, "눌러서 새로 시작", (r.centerx, r.y + 128), MUTED, anchor="center")
+                continue
+            faction, record = save.faction, save.record
+            lord = C.LORD_NAMES[faction]
+            surface.blit(scaled(art.portrait(lord, faction), 3), (r.centerx - 39, r.y + 34))
+            text(surface, lord, (r.centerx, r.y + 124), CREAM, 2, anchor="center")
+            text(surface, f"{C.FACTION_HANJA[faction]}  {C.FACTION_NAMES[faction]}", (r.centerx, r.y + 146), GOLD,
+                 anchor="center")
+            text(surface, f"평정한 전장 {len(record['cleared'])}/{len(C.wars_for(faction))}", (r.centerx, r.y + 168),
+                 CREAM, anchor="center")
+            text(surface, f"벤 적장 {len(record['slain'])}", (r.centerx, r.y + 184), CREAM, anchor="center")
+            rect = self.DELETES[i].move(0, -4 if lit else 0)
+            button(surface, rect, "삭제", self.hover(rect) and not self.dialog, "dim")
+            text(surface, "이어하기", (r.right - 14, rect.centery), GOLD, anchor="midright")
+        button(surface, self.BACK, "처음 화면", self.hover(self.BACK), "wood")
+        self.dialog_draw(surface)

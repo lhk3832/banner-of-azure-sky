@@ -72,6 +72,28 @@ class Campaign:
             record["cleared"].append(war_id)
         self.save()
 
+    @classmethod
+    def peek(cls, path):
+        """저장칸 하나를 읽어 본다. 진행이 있으면 Campaign, 비었으면 None."""
+        if not path or not os.path.exists(path):
+            return None
+        found = cls(path)
+        return found if found.faction is not None else None
+
+    def delete(self):
+        """저장 파일을 지우고 기억도 비운다."""
+        if self.path and os.path.exists(self.path):
+            os.remove(self.path)
+        self.restart(save=False)
+
+    def restart(self, save=True):
+        """이 저장칸을 처음부터: 군주도, 모든 군주의 기록도, 튜토리얼도 처음으로."""
+        self.faction = None
+        self.tutorial_done = False
+        self.records = {f: {"cleared": [], "slain": []} for f in C.FACTIONS}
+        if save:
+            self.save()
+
     def reset(self):
         """이 군주의 원정을 처음부터."""
         self.records[self.faction] = {"cleared": [], "slain": []}

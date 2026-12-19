@@ -671,18 +671,20 @@ class Renderer:
                 y -= 14
 
     def _tutorial(self, surface, view, tutorial, me):
-        area = pygame.Rect(6, TOP + 6, 270, 68)
+        area = pygame.Rect(6, TOP + 6, 270, 82)
         panel(surface, area)
         self.blocks.append(area)
+        text(surface, "책사의 가르침", (area.x + 10, area.y + 6), GOLD)
+        pygame.draw.line(surface, (196, 150, 80), (area.x + 8, area.y + 19), (area.right - 8, area.y + 19))
         advisor = C.FACTION_ADVISORS[me]
-        surface.blit(art.portrait(advisor, me), (area.x + 8, area.y + 10))
-        text(surface, advisor, (area.x + 21, area.y + 46), GOLD, anchor="center")
+        surface.blit(art.portrait(advisor, me), (area.x + 8, area.y + 24))
+        text(surface, advisor, (area.x + 21, area.y + 60), GOLD, anchor="center")
         x = area.x + 42
         praising = tutorial.praise > 0
         message = "훌륭하십니다!" if praising else tutorial.message
         for i, line in enumerate(wrap(message, area.w - 50)[:2]):
-            text(surface, line, (x, area.y + 8 + i * 14), CREAM)
-        chip = pygame.Rect(x, area.y + 40, area.w - 50, 20)
+            text(surface, line, (x, area.y + 22 + i * 14), CREAM)
+        chip = pygame.Rect(x, area.y + 54, area.w - 50, 20)
         panel(surface, chip, "green" if praising else "red")
         text(surface, "성공!" if praising else tutorial.hint, chip.center, CREAM, anchor="center")
         text(surface, f"{tutorial.index + 1}/{len(STEPS)}  T 건너뛰기", (area.right, area.bottom + 2), CREAM,

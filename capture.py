@@ -41,6 +41,18 @@ def scene(name, arg=None, seconds=1.0, shot=None):
         save(shot)
 
 
+app.save_dir = os.path.join(folder.name, "slots")
+os.makedirs(app.save_dir)
+from warlord.campaign import Campaign  # noqa: E402
+for number, faction, cleared, slain in ((1, C.SHU, ["yellow", "sishui"], ["장각", "화웅"]), (3, C.WEI, [], [])):
+    saved = Campaign(app.slot_path(number))
+    saved.faction, saved.record["cleared"], saved.record["slain"] = faction, cleared, slain
+    saved.save()
+scene("title", seconds=3, shot="18_title")
+scene("slots", shot="19_slots")
+app.scene.ask("저장칸 1의 기록을 지울까요?\n지운 기록은 되돌릴 수 없습니다.", lambda: None)
+app.draw()
+save("20_slot_delete")
 scene("story", seconds=4, shot="01_story")
 app.scene.page, app.scene.t = 1, 4.0
 app.draw()
