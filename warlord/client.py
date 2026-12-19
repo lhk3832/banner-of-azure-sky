@@ -15,7 +15,7 @@ import pygame
 from . import config as C
 from . import scenes
 from .campaign import Campaign
-from .pixel import GOLD, H, W, scaled
+from .pixel import GOLD, GREEN, H, W, scaled
 from .render import GameView, Renderer
 from .tutorial import Tutorial
 

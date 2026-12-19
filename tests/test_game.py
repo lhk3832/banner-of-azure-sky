@@ -446,6 +446,17 @@ class FlowTest(unittest.TestCase):
             time.sleep(0.05)
         return not self.server.rooms
 
+    def test_clicking_an_ally_sends_help_order(self):
+        battle = self.to_battle()
+        (row, uid), (_, other) = battle.renderer.roster[0], battle.renderer.roster[1]
+        world = self.server.rooms["hanzhong"].world
+        click(self.app, row.center)
+        ally = {"id": other, "n": world.armies[other].name, "f": C.HAN, "tm": C.SHU}
+        battle.renderer.pick = lambda pos: ("army", ally)
+        click(self.app, (320, 200))
+        time.sleep(0.4)
+        self.assertEqual(world.armies[uid].order, ("help", other))
+
     def test_story_to_battle_orders_and_retreat(self):
         self.assertIsInstance(self.app.scene, scenes.Story)
         battle = self.to_battle()
