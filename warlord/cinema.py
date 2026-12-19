@@ -432,7 +432,6 @@ def draw(surface, c, t):
         pygame.draw.rect(surface, (40, 34, 46), (PIC.x + i + 3, frame.bottom - 3, 6, 3))
     if appear < 1:
         return
-    text(surface, c["title"], (W // 2, 14), (255, 226, 130), 2, anchor="center")
     cap = pygame.Rect(PIC.x - 6, frame.bottom + 6, PIC.w + 12, 52)
     panel(surface, cap)
     line = captions(c)[index]

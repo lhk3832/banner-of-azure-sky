@@ -1,4 +1,4 @@
-"""전투 밖의 화면: 이야기, 군주 고르기, 기지, 전쟁 선택, 출진, 결과."""
+﻿"""전투 밖의 화면: 이야기, 군주 고르기, 기지, 전쟁 선택, 출진, 결과."""
 
 import math
 import os
@@ -888,7 +888,7 @@ class Title(Scene):
         surface.blit(once(("title_art", self.war), lambda: self._art(self.war)), (0, 0))
         text(surface, "창천의 깃발", (W // 2, 112), (250, 226, 150), 6, anchor="center")
         war = C.WARS[self.war]
-        text(surface, f"서기 {war['year']}년  {war['name']}", (W // 2, H - 10), (206, 218, 230), 1, anchor="center",
+        text(surface, f"서기 {war['year']}년  {war['name']}", (W // 2, H - 17), (196, 210, 226), 2, anchor="center",
              outline=None)
         fade = (self.t - self.WHITE) / 0.7
         if fade < 1:                                         # 흰 화면에서 서서히 나타난다
