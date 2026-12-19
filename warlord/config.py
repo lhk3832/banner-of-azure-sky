@@ -391,7 +391,7 @@ for _key, _plots in PLOTS.items():
     _WARS[_key]["plots"] = _plots
 
 # 계략·필살기 장면: 그림 네 컷(등장-외침-발동-적중)을 영상처럼 잇는다
-CINE_IN, CINE_PANEL, CINE_OUT = 0.5, 1.6, 0.8      # 흐려지는 시간, 한 컷의 시간, 장면이 끝나고 돌아오는 시간 (초)
+CINE_IN, CINE_PANEL, CINE_OUT = 0.25, 0.8, 0.4      # 흐려지는 시간, 한 컷의 시간, 장면이 끝나고 돌아오는 시간 (초)
 CINE_PANELS = 4
 CINE_TOTAL = CINE_IN + CINE_PANELS * CINE_PANEL + CINE_OUT
 ULT_BOOST = 1.7                                    # 필살기는 싸움마다 한 번뿐인 대신 이만큼 강하다

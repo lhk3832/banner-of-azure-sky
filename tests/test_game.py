@@ -212,7 +212,7 @@ class WarTest(unittest.TestCase):
         run(world, 3)
         burning = [a for a in world.alive_armies(C.WEI) if world._on(a, "burn")]
         self.assertTrue(burning)
-        self.assertGreater(world.hold, 4)             # 이야기 장면이 나오는 동안 싸움이 멈춘다
+        self.assertGreater(world.hold, 2)             # 이야기 장면이 나오는 동안 싸움이 멈춘다
         clock = world.clock
         run(world, 1)
         self.assertEqual(world.clock, clock)

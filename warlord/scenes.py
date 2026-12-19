@@ -291,6 +291,14 @@ GENERAL_LINES = {
 }
 
 
+COURTESY = {"유비": "현덕", "조조": "맹덕", "손권": "중모"}
+ALLY_LINES = {
+    "공손찬": "{자}, 우리 기병이 든든히 받쳐 주겠소. 함께 칩시다.", "황보숭": "{자}의 의병이 큰 힘이 되겠소. 호흡을 맞춥시다.",
+    "주준": "{자}, 서로 등을 맡기고 싸웁시다.", "노식": "{자}, 이번 싸움에서 공을 세워 보게.",
+    "동탁": "{자}, 같은 편이니 나를 믿으시오.", "여포": "{자}, 앞은 내가 맡겠소.",
+}
+
+
 class Base(Scene):
     GO = pygame.Rect(236, H - 38, 168, 30)
     STORY = pygame.Rect(8, H - 34, 96, 24)
@@ -346,6 +354,9 @@ class Base(Scene):
             for name, x, y in self.people():
                 if pygame.Rect(x - 20, y - 66, 40, 70).collidepoint(e.pos):
                     line = GENERAL_LINES.get(name) or "주공의 명을 기다리고 있습니다."
+                    if self.owner.get(name, self.faction) != self.faction:        # 다른 나라의 동맹군 장수는 신하가 아니다
+                        mine = COURTESY.get(C.LORD_NAMES[self.faction], C.LORD_NAMES[self.faction])
+                        line = ALLY_LINES.get(name, "{자}, 함께 싸웁시다. 서로 등을 맡깁시다.").format(자=mine)
                     if name == self.advisor:
                         line = self.greeting
                     elif name == C.LORD_NAMES[self.faction]:

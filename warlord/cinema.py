@@ -47,6 +47,8 @@ SHOUTS = {
     "파재": "안개여, 일어나라!", "제갈량": "바람이여, 불어라!", "조조": "때가 왔다!", "방통": "배를 묶으시오!",
     "황개": "항복하겠소이다!", "가후": "저들을 갈라놓으시오!", "법정": "북을 울려라!", "장임": "쏴라!",
 }
+AURA = {"fire": (255, 140, 60), "shock": (255, 210, 110), "mist": (190, 200, 190), "flood": (110, 170, 230),
+        "buff": (255, 90, 60), "heal": (140, 255, 170)}
 SHOUT_BY_STYLE = {"fire": "쏴라!!", "flood": "둑을 터라!", "shock": "이야아앗!!", "mist": "흐아아아…", "buff": "돌격하라!!",
                   "heal": "일어나라!"}
 
@@ -157,15 +159,19 @@ def scene_appear(pic, c, p, t, style):
 def scene_shout(pic, c, p, t, style):
     cx, cy = 140, 108
     rnd = random.Random(int(t * 24))
-    pulse = 1 + 0.06 * math.sin(t * 30)
-    for i in range(28):                                            # 집중선
-        ang = i / 28 * math.tau + t * 0.4
-        r0, r1 = 40 + rnd.randint(0, 10), 330
-        color = (255, 244, 210) if i % 2 else shade(C.FACTION_COLORS[c["faction"]], 1.5)
-        w = 0.05 + 0.03 * (i % 3)
-        pygame.draw.polygon(pic, color, [(cx + math.cos(ang) * r0, cy + math.sin(ang) * r0),
-                                         (cx + math.cos(ang - w) * r1, cy + math.sin(ang - w) * r1),
-                                         (cx + math.cos(ang + w) * r1, cy + math.sin(ang + w) * r1)])
+    pulse = 1 + 0.04 * math.sin(t * 20)
+    veil = pygame.Surface(PIC.size, pygame.SRCALPHA)                # 배경은 차분하게 어둡히고 장수 둘레에 불을 피운다
+    veil.fill((10, 6, 16, 90))
+    pic.blit(veil, (0, 0))
+    aura = AURA[style]
+    glow(pic, (cx, cy + 30), 120, aura, 120)
+    for i in range(14):                                            # 불씨가 천천히 오른다
+        q = (t * 0.5 + i * 0.071) % 1
+        x = cx + math.sin(i * 2.7 + t) * 70
+        pygame.draw.rect(pic, (255, 214, 120) if i % 2 else aura, (int(x), int(cy + 70 - q * 160), 2, 3))
+    if style != "heal":
+        for k, dx0 in enumerate((-64, -34, 34, 64)):
+            flame(pic, cx + dx0, cy + 74 + (k % 2) * 4, 22 + 6 * math.sin(t * 8 + k), t, k)
     shake = 3 * min(1.0, p * 3)
     dx, dy = rnd.randint(-2, 2) * shake / 3, rnd.randint(-2, 2) * shake / 3
     if c["who"]:
@@ -183,8 +189,8 @@ def scene_shout(pic, c, p, t, style):
     pygame.draw.rect(pic, (250, 244, 228), bubble, border_radius=10)
     pygame.draw.rect(pic, (30, 20, 24), bubble, 3, border_radius=10)
     word = shout_of(c)
-    scale = next((k for k in (3, 2) if len(wrap(word, 156, k)) <= (1 if k == 3 else 2)), 1)
-    lines = wrap(word, 156, scale)[:3]
+    scale = next((k for k in (3, 2) if len(wrap(word, 140, k)) <= (1 if k == 3 else 2)), 1)
+    lines = wrap(word, 140, scale)[:3]
     for i, line in enumerate(lines):
         text(pic, line, (bubble.centerx, bubble.centery - (len(lines) - 1) * (6 * scale + 2) + i * (12 * scale + 4)), (150, 30, 26), scale,
              anchor="center")
