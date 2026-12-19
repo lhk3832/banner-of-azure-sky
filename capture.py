@@ -123,7 +123,7 @@ def burning(w):
 
 
 def cutscene(w):
-    return w.hold > 0 and w.hold < 4.3 and ((w.capital(w.faction).x, w.capital(w.faction).y), None)
+    return w.hold > 0 and w.hold < 3.4 and ((w.capital(w.faction).x, w.capital(w.faction).y), None)
 
 
 battle("chibi", {"09_march": marching, "10_clash": clash, "11_siege": siege, "16_stratagem": burning,
@@ -133,5 +133,6 @@ scene("result", {"war": "hanzhong", "won": True, "slain": ["하후연", "장료"
 scene("result", {"war": "hanzhong", "won": False, "slain": ["서황"],
                  "fallen": ["황충", "마초"], "reason": "아군의 장수가 모두 쓰러짐"}, shot="13_defeat")
 folder.cleanup()
+
 
 

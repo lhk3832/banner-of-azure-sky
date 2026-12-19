@@ -7,6 +7,7 @@ import zlib
 import pygame
 
 from . import art
+from . import cinema
 from . import config as C
 from . import tilemap
 from .pixel import (CREAM, GOLD, GREEN, H, INK, MUTED, RED, W, bar, button, panel, shade, text, width, wrap)
@@ -19,7 +20,6 @@ ROSTER_W = 104
 MINI_W, MINI_H = 100, 60
 
 
-CINE_IN, CINE_PANEL = 0.4, 1.7      # 장면: 흐려지는 시간, 이야기 한 컷의 시간(초)
 _FACES = {}
 
 
@@ -75,7 +75,11 @@ class GameView:
             life = max(2.0, min(float(secs), 7.0))
             zone = [life, life, what, x, y, r, title] if r else None
             if cine and not self.cine:                      # 싸움이 멈추고 장면이 나온 뒤에 효과가 펼쳐진다
-                self.cine = {"t": 0.0, "title": title, "story": story, "who": who, "faction": faction, "zone": zone}
+                state = self.state
+                team = next((a["tm"] for a in state["a"] if a["f"] == faction), None)
+                target = state["me"] if team == state["foe"] else state["foe"]       # 효과를 받는 쪽
+                self.cine = {"t": 0.0, "title": title, "story": story, "who": who, "faction": faction, "zone": zone,
+                             "kind": what, "text": words, "target": target}
             else:
                 if zone:
                     self.zones.append(zone)
@@ -87,11 +91,11 @@ class GameView:
         self.clock += dt
         if self.cine:
             self.cine["t"] += dt
-            ready = CINE_IN + len(self.cine["story"]) * CINE_PANEL
+            ready = C.CINE_IN + C.CINE_PANELS * C.CINE_PANEL
             if self.cine["zone"] and self.cine["t"] >= ready:
                 self.zones.append(self.cine["zone"])
                 self.cine["zone"] = None
-            if self.cine["t"] >= ready + 0.9:
+            if self.cine["t"] >= C.CINE_TOTAL:
                 self.cine = None
         k = 1 - math.exp(-dt * 9)
         for uid, p in self.pos.items():
@@ -489,47 +493,19 @@ class Renderer:
             surface.blit(layer, (sx - w // 2, sy - h // 2))
 
     def _cinematic(self, surface, view):
-        """계략·필살기 장면: 화면이 흐려지고, 이야기가 장면별로 이어진 뒤, 효과가 펼쳐지고 다시 전장으로 돌아간다."""
+        """계략·필살기 장면: 화면이 흐려지고, 그림 네 컷이 영상처럼 이어진 뒤, 효과가 펼쳐지고 전장으로 돌아간다."""
         c = view.cine
         if not c:
             return
-        t, story = c["t"], c["story"]
-        end = CINE_IN + len(story) * CINE_PANEL                     # 이야기가 끝나는 때
-        blur = min(1.0, t / CINE_IN) if t < end else max(0.0, 1 - (t - end) / 0.6)
+        t = c["t"]
+        end = C.CINE_IN + C.CINE_PANELS * C.CINE_PANEL
+        blur = min(1.0, t / C.CINE_IN) if t < end else max(0.0, 1 - (t - end) / C.CINE_OUT)
         if blur > 0:
             small = pygame.transform.smoothscale(surface, (W // 7, H // 7))
             soft = pygame.transform.smoothscale(small, (W, H))
             soft.set_alpha(int(255 * blur))
             surface.blit(soft, (0, 0))
-            dim = pygame.Surface((W, H))
-            dim.fill((12, 8, 24))
-            dim.set_alpha(int(120 * blur))
-            surface.blit(dim, (0, 0))
-        if not 0.3 <= t < end:
-            return
-        slide = min(1.0, (t - 0.3) / 0.3) if t < end - 0.3 else max(0.0, (end - t) / 0.3)
-        color = shade(C.FACTION_COLORS[c["faction"]], 1.5)
-        band = pygame.Rect(0, 112, W, 124)
-        veil = pygame.Surface(band.size, pygame.SRCALPHA)
-        veil.fill((16, 10, 22, int(225 * slide)))
-        surface.blit(veil, band.topleft)
-        pygame.draw.line(surface, color, (0, band.top), (int(W * slide), band.top), 3)
-        pygame.draw.line(surface, color, (W - int(W * slide), band.bottom), (W, band.bottom), 3)
-        off = int((1 - slide) * -260)
-        if c["who"]:
-            face = once_big(c["who"], c["faction"])
-            surface.blit(face, (34 + off, band.centery - face.get_height() // 2 - 6))
-            text(surface, c["who"], (34 + off + face.get_width() // 2, band.bottom - 12), GOLD, 2, anchor="center")
-        x = 190 - off // 2
-        shift = int((1 - slide) * 300)
-        text(surface, c["title"], (x + shift, band.top + 10), (255, 226, 130), 3)
-        index = min(len(story) - 1, int((t - CINE_IN) / CINE_PANEL)) if t >= CINE_IN else 0
-        local = (t - CINE_IN) - index * CINE_PANEL
-        fade = min(1.0, max(0.0, local / 0.25))
-        words = (int(160 + 95 * fade),) * 3
-        for i, line in enumerate(wrap(story[index], W - x - 24)[:3]):
-            text(surface, line, (x + shift, band.top + 52 + i * 17), words)
-        text(surface, f"{index + 1} / {len(story)}", (W - 16, band.bottom - 14), MUTED, anchor="midright")
+        cinema.draw(surface, c, t)
 
     def _combat(self, surface, view, state):
         for a in state["a"]:

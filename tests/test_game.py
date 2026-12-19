@@ -244,6 +244,7 @@ class WarTest(unittest.TestCase):
         jue.cd = 0
         run(world, 2)
         self.assertTrue(all(world._on(a, "slow") and world._on(a, "weak") for a in enemies))
+        world.hold = 0                                   # 앞 장면이 끝난 뒤
         fei = army(world, "장비")
         fei.cd = 0
         foes = [a for a in world.armies.values() if a.team == world.foe][:3]
@@ -635,6 +636,27 @@ class FlowTest(unittest.TestCase):
         world.set_fast(C.SHU, True)
         self.assertFalse(world.paused)
         self.assertEqual(world.fast, 1)
+
+
+    def test_ultimate_is_used_once_and_stronger(self):
+        world = World("yellow", C.SHU, seed=1)
+        world.humans.update(world.sides)
+        guan = army(world, "관우")
+        boosted = world._ult(C.SKILLS["관우"])
+        self.assertGreater(boosted["power"], C.SKILLS["관우"]["power"])
+        self.assertGreater(boosted["secs"], C.SKILLS["관우"]["secs"])
+        foe = next(a for a in world.armies.values() if a.team == world.foe)
+        place(foe, guan.x + 20, guan.y)
+        guan.cd = 0
+        run(world, 3)
+        self.assertTrue(guan.used)
+        self.assertTrue(world._on(guan, "rage"))
+        world.statuses = getattr(world, "statuses", None)
+        guan.st.clear()
+        world.hold = 0
+        guan.cd = 0
+        run(world, 3)
+        self.assertFalse(world._on(guan, "rage"))         # 두 번째는 없다
 
 
 if __name__ == "__main__":

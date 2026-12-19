@@ -43,7 +43,8 @@ class Army:
         self.fighting = None         # 지금 싸우는 상대의 (x, y)
         self.face = 1                # 1 오른쪽, -1 왼쪽
         self.st = {}                 # 상태 이름 -> (끝나는 시각, 값): burn slow stun weak rage guard
-        self.cd = 15.0               # 재주를 다시 쓸 수 있는 시각
+        self.cd = 15.0               # 필살기를 처음 쓸 수 있는 시각
+        self.used = False            # 필살기는 싸움마다 한 번뿐
         self.help = None             # 돕고 있는 같은 편 장수의 id (눈앞의 적을 물리친 뒤에도 곁으로 돌아간다)
         self.auto = False            # 명령 없이 스스로 적에게 달려드는 중
         self.repath = 0.0
@@ -280,7 +281,7 @@ class World:
         cine = not quiet and (force or self.clock >= self.cine_ok)
         story = list(story or [text])
         if cine:
-            self.hold = max(self.hold, 0.4 + 1.7 * len(story) + 0.9)     # 흐려짐 + 이야기 장면들 + 효과
+            self.hold = max(self.hold, C.CINE_TOTAL)                     # 흐려짐 + 그림 네 컷 + 돌아옴
             self.cine_ok = self.clock + self.hold + 15.0
         self.events.append(["fx", kind, round(x), round(y), round(radius), secs, title, text, who or "", faction, cine,
                             story])
@@ -304,39 +305,55 @@ class World:
                 self._status(a, "stun", secs)
         self._cast(kind, x, y, radius, secs, title, text, who, faction, force, quiet, story)
 
+    @staticmethod
+    def _ult(skill):
+        """필살기는 한 번뿐이라 보통의 재주보다 훨씬 강하다."""
+        s, b = dict(skill), C.ULT_BOOST
+        s["secs"] = skill["secs"] * b
+        s["radius"] = skill.get("radius", 0) * 1.25
+        kind, p = skill["kind"], skill.get("power", 0)
+        if kind == "rage":
+            s["power"] = 1 + (p - 1) * b
+        elif kind in ("guard", "fog"):
+            s["power"] = max(0.15, 1 - (1 - p) * b)
+        elif kind in ("fire", "heal"):
+            s["power"] = p * b
+        return s
+
     def _skills(self):
-        """장수의 도술과 재주. 조건이 맞으면 저절로 펼쳐진다."""
+        """장수의 필살기. 싸움마다 한 번, 조건이 맞으면 저절로 펼쳐진다."""
         for army in self.alive_armies():
             skill = C.SKILLS.get(army.name)
-            if not skill or army.cd > self.clock or self._on(army, "stun"):
+            if not skill or army.used or army.cd > self.clock or self._on(army, "stun"):
                 continue
+            skill = self._ult(skill)
             kind, team = skill["kind"], army.team
             if kind in ("fog", "roar"):
                 near = [a for a in self._foes(team) if dist(a.x, a.y, army.x, army.y) <= skill["radius"]]
                 if len(near) < skill.get("min", 2):
                     continue
                 self._burst(kind, team, army.x, army.y, skill["radius"], skill["secs"], skill.get("power", 0),
-                            skill["title"], skill["text"], army.faction, army.name,
+                            skill["title"], skill["text"], army.faction, army.name, True,
                             story=C.SKILL_STORIES.get(army.name))
             elif kind == "fire":
                 hit = self._cluster(team, skill["radius"], near=(army.x, army.y, skill.get("reach", 240)))
                 if not hit or len(hit[2]) < skill.get("min", 2):
                     continue
                 self._burst(kind, team, hit[0], hit[1], skill["radius"], skill["secs"], skill.get("power", 0),
-                            skill["title"], skill["text"], army.faction, army.name,
+                            skill["title"], skill["text"], army.faction, army.name, True,
                             story=C.SKILL_STORIES.get(army.name))
             elif kind == "rage":
                 if army.fighting is None:
                     continue
                 self._status(army, "rage", skill["secs"], skill["power"])
                 self._cast("rage", army.x, army.y, 46, skill["secs"], skill["title"], skill["text"], army.name, army.faction,
-                           story=C.SKILL_STORIES.get(army.name))
+                           True, story=C.SKILL_STORIES.get(army.name))
             elif kind == "guard":
                 if army.fighting is None or army.troops > army.max_troops * 0.6:
                     continue
                 self._status(army, "guard", skill["secs"], skill["power"])
                 self._cast("guard", army.x, army.y, 46, skill["secs"], skill["title"], skill["text"], army.name, army.faction,
-                           story=C.SKILL_STORIES.get(army.name))
+                           True, story=C.SKILL_STORIES.get(army.name))
             elif kind == "heal":
                 hurt = [a for a in self.alive_armies(team) if dist(a.x, a.y, army.x, army.y) <= skill["radius"]
                         and a.troops < a.max_troops * 0.75]
@@ -345,8 +362,8 @@ class World:
                 for a in hurt:
                     a.troops = min(a.max_troops, a.troops + skill["power"])
                 self._cast("heal", army.x, army.y, skill["radius"], 3.0, skill["title"], skill["text"], army.name, army.faction,
-                   story=C.SKILL_STORIES.get(army.name))
-            army.cd = self.clock + skill["cd"]
+                           True, story=C.SKILL_STORIES.get(army.name))
+            army.used = True
 
     def _plots(self):
         """전쟁마다 정해진 계략 (삼국지의 그 장면)."""
