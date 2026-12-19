@@ -310,7 +310,7 @@ class Renderer:
         self._deaths(surface, view)
 
         self.blocks, self.buttons = [], {}
-        self._top_bar(surface, state, me)
+        self._top_bar(surface, state, me, ui)
         self._roster(surface, state, me, selected)
         self._selected_panel(surface, state, me, selected, ui)
         self._minimap(surface, view, state, me, tutorial)
@@ -567,7 +567,7 @@ class Renderer:
             text(surface, f"{name} 전사", (sx, sy - 30 - rise), shade(C.FACTION_COLORS[faction], 1.7), anchor="center")
 
     # ---------------------------------------------------------------- 화면 판
-    def _top_bar(self, surface, state, me):
+    def _top_bar(self, surface, state, me, ui):
         box = pygame.Rect(0, 0, W, TOP)
         pygame.draw.rect(surface, (44, 28, 30), box)
         pygame.draw.line(surface, (196, 150, 80), (0, TOP - 1), (W, TOP - 1))
@@ -583,7 +583,17 @@ class Renderer:
         text(surface, f"적 {C.FACTION_NAMES[foe]} · 장수 {alive}", (380, 9), shade(C.FACTION_COLORS[foe], 1.7),
              anchor="midleft")
         left = state["left"]
-        text(surface, f"해질 때까지 {left // 60}:{left % 60:02d}", (W - 8, 9), CREAM, anchor="midright")
+        text(surface, f"남은 {left // 60}:{left % 60:02d}", (W - 8, 9), CREAM, anchor="midright")
+        if state.get("solo"):                                  # 혼자 하는 싸움: 멈춤·배속
+            mouse = ui.get("mouse", (-1, -1))
+            for i, (key, label) in enumerate((("pause", "재개 P" if state["pause"] else "멈춤 P"),
+                                              ("fast", "보통 F" if state["fast"] > 1 else "빨리 F"))):
+                rect = pygame.Rect(461 + i * 58, 1, 56, TOP - 2)
+                button(surface, rect, label, rect.collidepoint(mouse),
+                       "green" if (state["pause"] if key == "pause" else state["fast"] > 1) else "red")
+                self.buttons[key] = rect
+        if state.get("pause"):
+            text(surface, "일시 정지", (W // 2, H // 2 - 60), GOLD, 3, anchor="center")
 
     def _state_word(self, a, state):
         if a["fight"]:

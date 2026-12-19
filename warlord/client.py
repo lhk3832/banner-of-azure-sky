@@ -161,8 +161,12 @@ class Battle(scenes.Scene):
     def act(self, name):
         state = self.view.state
         if name == "fast":
-            if state and state.get("spec"):
+            if state and (state.get("spec") or state.get("solo")):
                 self.conn.send({"t": "fast", "on": state["fast"] == 1})
+            return
+        if name == "pause":
+            if state and state.get("solo"):
+                self.conn.send({"t": "pause", "on": not state.get("pause")})
             return
         if name == "recall":
             if self.command("recall"):
@@ -253,6 +257,8 @@ class Battle(scenes.Scene):
             self.act("stop")
         elif code == pygame.KSCAN_F:
             self.act("fast")
+        elif code == pygame.KSCAN_P:
+            self.act("pause")
 
     # ------------------------------------------------------------ 진행
     def finish(self, winner, reason):

@@ -620,6 +620,23 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(solo.label(solo.faction), C.FACTION_NAMES[C.SHU])
 
 
+    def test_pause_and_fast_when_solo(self):
+        world = World("yellow", C.SHU, seed=1)
+        world.humans.add(C.SHU)
+        self.assertTrue(world.solo())
+        world.set_fast(C.SHU, True)
+        self.assertEqual(world.fast, 4)
+        world.set_fast(C.SHU, False)
+        world.set_pause(C.SHU, True)
+        self.assertTrue(world.paused)
+        self.assertTrue(world.snapshot(C.SHU, [])["pause"])
+        world.humans.add(C.WEI)                        # 사람이 둘이면 멈추거나 빠르게 돌릴 수 없다
+        world.set_pause(C.SHU, True)
+        world.set_fast(C.SHU, True)
+        self.assertFalse(world.paused)
+        self.assertEqual(world.fast, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 

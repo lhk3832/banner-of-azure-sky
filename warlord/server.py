@@ -94,6 +94,9 @@ class GameServer:
         if kind == "fast":
             world.set_fast(faction, bool(msg.get("on")))
             return
+        if kind == "pause":
+            world.set_pause(faction, bool(msg.get("on")))
+            return
         army = int(msg.get("a", 0))
         if kind == "move":
             x, y = float(msg.get("x", math.nan)), float(msg.get("y", math.nan))
@@ -115,7 +118,7 @@ class GameServer:
         next_time = time.monotonic()
         while not self.stopping:
             for room in list(self.rooms.values()):
-                for _ in range(1 if room.world.hold > 0 else room.world.fast):
+                for _ in range(0 if room.world.paused else 1 if room.world.hold > 0 else room.world.fast):
                     room.world.step(step)
                 events = room.world.pop_events()
                 for faction, writer in list(room.clients.items()):

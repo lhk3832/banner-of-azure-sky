@@ -83,7 +83,8 @@ class World:
         self.hold = 0.0                             # 계략 장면이 나오는 동안 싸움을 멈춘다 (초)
         self.cine_ok = 0.0                          # 이 시각 전에는 재주의 장면을 또 보이지 않는다
         self.skill_t = 0.0
-        self.fast = 1                               # 지켜보기 배속 (군주의 장수가 모두 쓰러진 뒤에만)
+        self.fast = 1                               # 배속 (혼자 하는 싸움이거나 지켜보는 동안)
+        self.paused = False                         # 일시 정지 (혼자 하는 싸움에서만)
         self.auto_run = False                       # 한 틱 안에서는 AI 가 같은 편 동맹군도 부린다
 
         specs = [("hq0", war["hq"][faction], C.HQ_CELLS[0], faction, True),
@@ -475,6 +476,7 @@ class World:
         if self.winner is None:
             self.winner = faction
             self.fast = 1
+            self.paused = False
             self.events.append(["victory", faction, reason])
             self.announce(f"{self.label(faction)}의 승리! ({reason})", faction)
 
@@ -705,8 +707,15 @@ class World:
         return (self.winner is None and not any(a.faction == faction for a in self.alive_armies(faction))
                 and bool(self.alive_armies(faction)))
 
+    def solo(self):
+        """사람이 한 명뿐인 싸움에서만 멈추거나 빠르게 돌릴 수 있다."""
+        return len(self.humans) <= 1
+
     def set_fast(self, faction, on):
-        self.fast = 4 if on and self.spectating(faction) else 1
+        self.fast = 4 if on and (self.solo() or self.spectating(faction)) and self.winner is None else 1
+
+    def set_pause(self, faction, on):
+        self.paused = bool(on) and self.solo() and self.winner is None
 
     # ---------------------------------------------------------------- 스냅샷
     def pop_events(self):
@@ -736,7 +745,7 @@ class World:
             "dead": dead[faction], "slain": dead[rival],
             "c": [{"id": c.id, "name": c.name, "x": c.x, "y": c.y, "hq": c.hq, "owner": c.owner,
                    "g": int(c.garrison), "max": c.max_garrison, "alarm": c.alarm > 0} for c in self.cities.values()],
-            "hold": self.hold > 0, "spec": self.spectating(faction), "fast": self.fast, "food": int(self.food[faction]), "ev": events,
+            "hold": self.hold > 0, "spec": self.spectating(faction), "fast": self.fast, "pause": self.paused, "solo": self.solo(), "food": int(self.food[faction]), "ev": events,
             "left": int(max(0, C.MATCH_SECONDS - self.clock)), "winner": self.winner,
         }
 
