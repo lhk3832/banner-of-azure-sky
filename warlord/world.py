@@ -89,7 +89,7 @@ class World:
         self.paused = False                         # 일시 정지 (혼자 하는 싸움에서만)
         self.auto_run = False                       # 한 틱 안에서는 AI 가 같은 편 동맹군도 부린다
         self.duel = None                            # 일대일 승부: {state: offer|on, foe, a(우리 장수), t}
-        self.duel_offered = False                   # 승부 신청은 싸움마다 한 번
+        self.duel_next = C.DUEL_FIRST               # 이 시각이 지나야 적이 승부를 청할 수 있다
 
         specs = [("hq0", war["hq"][faction], C.HQ_CELLS[0], faction, True),
                  ("hq1", war["hq"][self.foe], C.HQ_CELLS[1], self.foe, True)]
@@ -658,23 +658,24 @@ class World:
     def _strength(self, team):
         return sum(a.troops * (1 + (a.power - 90) / 120) for a in self.alive_armies(team))
 
+    def _chief(self, team):
+        return next((a for a in self.alive_armies(team) if a.chief), None)
+
     def _duel_offer(self):
-        """적이 마지막 장수(총대장) 하나만 남고 형세가 불리하면 일대일 승부를 청한다. 유리하면 청하지 않는다."""
-        if self.winner is not None or self.duel_offered or self.duel or self.foe in self.humans:
+        """형세가 불리해지면 적 총대장이 언제든 일대일 승부를 청해 온다 (유리하면 청하지 않는다)."""
+        if self.winner is not None or self.duel or self.clock < self.duel_next:
             return
-        if self.faction not in self.humans:
+        if self.foe in self.humans or self.faction not in self.humans:
             return
-        left = self.alive_armies(self.foe)
-        if len(left) != 1 or not left[0].chief:
+        chief = self._chief(self.foe)
+        if not chief or not any(a.faction == self.faction for a in self.alive_armies(self.faction)):
             return
-        if not any(a.faction == self.faction for a in self.alive_armies(self.faction)):
+        if self._strength(self.foe) >= self._strength(self.faction) * C.DUEL_RATIO:
             return
-        if self._strength(self.foe) >= self._strength(self.faction):
-            return
-        self.duel_offered = True
-        self.duel = {"state": "offer", "foe": left[0].id, "a": None, "t": 0.0}
-        self.events.append(["duel", "offer", left[0].name])
-        self.announce(f"{josa(left[0].name, '이', '가')} 일대일 승부를 청해 왔다!", self.foe)
+        self.duel_next = self.clock + C.DUEL_GAP
+        self.duel = {"state": "offer", "foe": chief.id, "a": None, "t": 0.0}
+        self.events.append(["duel", "offer", chief.name])
+        self.announce(f"{josa(chief.name, '이', '가')} 일대일 승부를 청해 왔다!", self.foe)
 
     def duel_answer(self, faction, army_id):
         """army_id 가 0 이면 거절, 아니면 그 장수가 나선다."""
@@ -689,41 +690,69 @@ class World:
             return
         if not champ or not champ.alive or champ.faction != faction:
             return
-        mx, my = (champ.x + chief.x) / 2, (champ.y + chief.y) / 2
-        cell = self.map.nearest_passable(*tilemap.cell_at(mx, my))
-        mx, my = tilemap.center(*cell)
-        champ.x, champ.y, chief.x, chief.y = mx - 26, my, mx + 26, my
         for a in (champ, chief):
-            a.path, a.order, a.help, a.auto = [], None, None, False
-        champ.face, chief.face = 1, -1
-        d.update(state="on", a=champ.id, t=0.0)
-        self.events.append(["duel", "start", chief.name, champ.name, round(mx), round(my)])
+            a.path, a.order, a.help, a.auto, a.fighting = [], None, None, False, None
+        hp = [self._duel_hp(champ), self._duel_hp(chief)]
+        d.update(state="on", a=champ.id, t=0.0, hp=hp, max=list(hp), beat=0.6, turn=0, n=0, last=None,
+                 guard=[False, False])
+        self.events.append(["duel", "start", chief.name, champ.name])
         self.announce(f"{josa(champ.name, '이', '가')} {josa(chief.name, '과', '와')} 일대일 승부에 나선다!", self.faction)
 
+    @staticmethod
+    def _duel_hp(a):
+        """체력은 통솔(버티는 힘)과 남은 병력에서 나온다."""
+        return 260.0 + a.lead * 2.2 + 40.0 * a.troops / a.max_troops
+
+    def _duel_act(self, d, champ, chief):
+        """한 번 겨룬다: 공격하는 쪽의 무력과 받는 쪽의 통솔(방어)이 결과를 가른다."""
+        who = d["turn"]
+        d["turn"] = 1 - who
+        me, foe = (champ, chief) if who == 0 else (chief, champ)
+        d["n"] += 1
+        roll = random.random()
+        if roll < 0.15:                                             # 방어 자세: 다음에 맞을 피해가 절반
+            d["guard"][who] = True
+            heal = 6.0
+            d["hp"][who] = min(d["max"][who], d["hp"][who] + heal)
+            d["last"] = {"n": d["n"], "who": who, "kind": "guard", "hit": False, "dmg": 0}
+            return
+        heavy = roll > 0.80
+        hit_chance = 0.78 - max(0.0, foe.lead - 80) / 250 + (me.power - 90) / 300 - (0.2 if heavy else 0.0)
+        hit = random.random() < max(0.2, min(0.95, hit_chance))
+        dmg = 0
+        if hit:
+            bonus = C.COUNTER_BONUS if C.COUNTER[me.kind] == foe.kind else 1.0
+            base = me.power * 0.9 * random.uniform(0.85, 1.15) * bonus * (1.8 if heavy else 1.0)
+            dmg = base * (1 - foe.lead / (foe.lead + 170.0))
+            if d["guard"][1 - who]:
+                dmg *= 0.5
+            d["hp"][1 - who] = max(0.0, d["hp"][1 - who] - dmg)
+        d["guard"][1 - who] = False
+        d["last"] = {"n": d["n"], "who": who, "kind": "heavy" if heavy else "strike", "hit": hit, "dmg": int(dmg)}
+
     def _duel_step(self, dt):
-        """승부 중에는 두 사람만 싸우고 나머지는 멈춰 지켜본다."""
+        """승부 중에는 두 사람만 겨루고 나머지는 멈춰서 지켜본다. 시간도 흐르지 않는다."""
         d = self.duel
         champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
         d["t"] += dt
-        self.clock += dt
-        for a, b in ((champ, chief), (chief, champ)):
-            if a.alive and b.alive:
-                bonus = C.COUNTER_BONUS if C.COUNTER[a.kind] == b.kind else 1.0
-                a.fighting = (b.x, b.y)
-                self._hurt(b, self._attack_power(a) * bonus * C.DUEL_MULT * dt, a)
-        if champ.alive and chief.alive and d["t"] >= C.DUEL_LIMIT:       # 시간이 다하면 병력이 더 많이 남은 쪽이 이긴다
-            loser = min((champ, chief), key=lambda a: a.troops / a.max_troops)
-            self._hurt(loser, 10 ** 9, chief if loser is champ else champ)
-        if champ.alive and chief.alive:
+        d["beat"] -= dt
+        if d["beat"] <= 0 and min(d["hp"]) > 0:
+            d["beat"] += C.DUEL_BEAT
+            self._duel_act(d, champ, chief)
+        over = d["t"] >= C.DUEL_LIMIT
+        if min(d["hp"]) > 0 and not over:
             return
-        for a in (champ, chief):
-            a.fighting = None
-        winner = champ if champ.alive else chief
+        if min(d["hp"]) <= 0:
+            lost = 0 if d["hp"][0] <= 0 else 1
+        else:
+            lost = 0 if d["hp"][0] / d["max"][0] < d["hp"][1] / d["max"][1] else 1
+        winner, loser = (chief, champ) if lost == 0 else (champ, chief)
         self.duel = None
-        self.events.append(["duel", "end", winner.name])
+        self._hurt(loser, 10 ** 9, winner)
+        self.events.append(["duel", "end", winner.name, loser.name])
         self.announce(f"일대일 승부는 {josa(winner.name, '이', '가')} 이겼다!", winner.team)
-        if winner is champ:
-            self._win(self.faction, "일대일 승부에서 이김")
+        if loser is chief:
+            self._win(self.faction, "일대일 승부에서 적 총대장을 쓰러뜨림")
 
     def _step(self, dt):
         if self.winner is not None:
@@ -808,8 +837,14 @@ class World:
         d = self.duel
         if not d:
             return None
-        return {"state": d["state"], "foe": d["foe"], "name": self.armies[d["foe"]].name, "a": d["a"],
+        view = {"state": d["state"], "foe": d["foe"], "name": self.armies[d["foe"]].name, "a": d["a"],
                 "left": int(max(0, C.DUEL_LIMIT - d["t"]))}
+        if d["state"] == "on":
+            champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
+            view.update(hp=[int(h) for h in d["hp"]], max=[int(h) for h in d["max"]], last=d["last"],
+                        nm=[champ.name, chief.name], pw=[champ.power, chief.power], df=[champ.lead, chief.lead],
+                        kd=[champ.kind, chief.kind], fc=[champ.faction, chief.faction], guard=list(d["guard"]))
+        return view
 
     def spectating(self, faction):
         """군주의 장수는 모두 쓰러졌지만 같은 편 동맹군이 아직 싸우는 중."""

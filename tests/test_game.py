@@ -1,6 +1,7 @@
-﻿import json
+import json
 import math
 import os
+import random
 import socket
 import sys
 import tempfile
@@ -765,33 +766,36 @@ class SlotTest(unittest.TestCase):
 
 
 class DuelTest(unittest.TestCase):
-    def make(self):
+    def make(self, weak=True):
         w = World("yellow", C.SHU, seed=1)
         w.humans.add(C.SHU)
+        w.clock = C.DUEL_FIRST + 40
         chief = next(a for a in w.armies.values() if a.chief and a.team == w.foe)
-        for a in list(w.alive_armies(w.foe)):
-            if a is not chief:
-                a.alive = False
+        if weak:
+            for a in w.alive_armies(w.foe):
+                if a is not chief:
+                    a.troops *= 0.15
+            chief.troops *= 0.3
         return w, chief
 
-    def test_offer_only_when_foe_is_weaker(self):
+    def test_offer_when_foe_is_at_a_disadvantage_even_with_generals_left(self):
         w, chief = self.make()
+        self.assertGreater(len(w.alive_armies(w.foe)), 1)
         w.step()
         self.assertEqual(w.duel["state"], "offer")
-        w2, chief2 = self.make()
-        chief2.troops = chief2.max_troops * 50          # 적이 압도적으로 유리하면 청하지 않는다
-        chief2.power = 200
-        w2.step()
-        self.assertIsNone(w2.duel)
 
-    def test_offer_needs_chief_to_be_last(self):
-        w, chief = self.make()
-        other = next(a for a in w.armies.values() if a.team == w.foe and not a.chief)
-        other.alive = True
+    def test_no_offer_when_foe_is_not_at_a_disadvantage(self):
+        w, chief = self.make(weak=False)
         w.step()
         self.assertIsNone(w.duel)
 
-    def test_refuse_resumes_and_does_not_ask_again(self):
+    def test_no_offer_in_the_opening_minute(self):
+        w, chief = self.make()
+        w.clock = 5
+        w.step()
+        self.assertIsNone(w.duel)
+
+    def test_refuse_resumes_and_waits_before_asking_again(self):
         w, chief = self.make()
         w.step()
         w.duel_answer(C.SHU, 0)
@@ -799,19 +803,66 @@ class DuelTest(unittest.TestCase):
         for _ in range(5):
             w.step()
         self.assertIsNone(w.duel)
+        w.clock += C.DUEL_GAP + 1
+        w.hold = 0
+        w.step()
+        w.hold = 0
+        w.step()
+        self.assertIsNotNone(w.duel)
 
-    def test_accepted_duel_decides_the_war(self):
+    def test_accepted_duel_decides_the_war_for_the_stronger_fighter(self):
         w, chief = self.make()
         w.step()
         champ = next(a for a in w.alive_armies(C.SHU) if a.faction == C.SHU)
-        champ.power, champ.troops = 200, champ.max_troops * 5
+        champ.power, champ.lead = 400, 400
         w.duel_answer(C.SHU, champ.id)
         self.assertEqual(w.duel["state"], "on")
-        for _ in range(int(C.DUEL_LIMIT * C.TICK_RATE) + 5):
+        for _ in range(int((C.DUEL_LIMIT + 5) * C.TICK_RATE)):
             w.step()
             if w.winner is not None:
                 break
         self.assertEqual(w.winner, C.SHU)
+        self.assertFalse(chief.alive)
+
+    def test_losing_champion_falls_and_the_war_goes_on(self):
+        w, chief = self.make()
+        w.step()
+        champ = next(a for a in w.alive_armies(C.SHU) if a.faction == C.SHU)
+        champ.power, champ.lead = 10, 1
+        chief.power, chief.lead = 400, 400
+        w.duel_answer(C.SHU, champ.id)
+        for _ in range(int((C.DUEL_LIMIT + 5) * C.TICK_RATE)):
+            w.step()
+            if w.duel is None:
+                break
+        self.assertFalse(champ.alive)
+        self.assertTrue(chief.alive)
+        self.assertIsNone(w.winner)
+
+    def test_abilities_decide_damage(self):
+        w, chief = self.make()
+        w.step()
+        champ = next(a for a in w.alive_armies(C.SHU) if a.faction == C.SHU)
+        w.duel_answer(C.SHU, champ.id)
+        d = w.duel
+        random.seed(5)
+        champ.power, chief.lead = 150, 40
+        weak_def = []
+        for _ in range(60):
+            d["hp"] = [9999.0, 9999.0]
+            d["guard"] = [False, False]
+            d["turn"] = 0
+            w._duel_act(d, champ, chief)
+            weak_def.append(9999.0 - d["hp"][1])
+        chief.lead = 400
+        strong_def = []
+        for _ in range(60):
+            d["hp"] = [9999.0, 9999.0]
+            d["guard"] = [False, False]
+            d["turn"] = 0
+            w._duel_act(d, champ, chief)
+            strong_def.append(9999.0 - d["hp"][1])
+        self.assertGreater(sum(weak_def), sum(strong_def) * 1.5)
 
     def test_waiting_for_answer_freezes_time(self):
         w, chief = self.make()
@@ -820,6 +871,21 @@ class DuelTest(unittest.TestCase):
         for _ in range(10):
             w.step()
         self.assertEqual(w.clock, t)
+
+    def test_duel_scene_draws_every_war(self):
+        from warlord import duel
+        pygame.init()
+        surface = pygame.Surface((640, 360))
+        for war_id in C.WARS:
+            for mirror in (False, True):
+                duel.stage(war_id, mirror)
+        d = {"state": "on", "name": "장각", "a": 1, "foe": 2, "left": 40, "hp": [300, 200], "max": [400, 400],
+             "last": {"n": 1, "who": 0, "kind": "heavy", "hit": True, "dmg": 60}, "nm": ["관우", "장각"],
+             "pw": [97, 90], "df": [95, 96], "kd": ["spear", "spear"], "fc": [C.SHU, C.YELLOW], "guard": [False, True]}
+        for kind, hit in (("heavy", True), ("strike", False), ("guard", False)):
+            d["last"].update(kind=kind, hit=hit)
+            for since in (0.0, 0.3, 0.6, 1.2):
+                duel.draw(surface, d, "chibi", C.SHU, 1.0, since, False)
 
 
 class CityRuleTest(unittest.TestCase):

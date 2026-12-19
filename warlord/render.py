@@ -1,4 +1,4 @@
-"""전장을 도트 그림으로 그린다. 서버에서 받은 상태만 보고 그린다."""
+﻿"""전장을 도트 그림으로 그린다. 서버에서 받은 상태만 보고 그린다."""
 
 import math
 import random
@@ -8,6 +8,7 @@ import pygame
 
 from . import art
 from . import cinema
+from . import duel as duel_scene
 from . import config as C
 from . import tilemap
 from .pixel import (CREAM, GOLD, GREEN, H, INK, MUTED, RED, W, bar, button, panel, shade, text, width, wrap)
@@ -282,6 +283,17 @@ class Renderer:
         me = state["me"]
         selected = ui.get("selected")
         clock = view.clock
+        duel = state.get("duel")
+        if duel and duel["state"] == "on":                    # 일대일 승부: 화면이 바뀌고 둘만 싸운다
+            last = duel["last"]
+            if last and last["n"] != getattr(self, "_duel_n", None):
+                self._duel_n, self._duel_t0 = last["n"], clock
+            elif not last:
+                self._duel_n, self._duel_t0 = None, clock
+            self.blocks, self.buttons = [], {}
+            duel_scene.draw(surface, duel, state["war"], me, clock, clock - self._duel_t0, me == C.WEI)
+            return
+        self._duel_n = None
         cx, cy = int(self.cam[0]), int(self.cam[1])
         surface.fill(INK)
         surface.blit(self.ground, (-cx, -cy))
@@ -746,33 +758,21 @@ class Renderer:
         if not d:
             self._duel_seen = False
             return
-        if d["state"] == "on":
-            mine = next((a for a in state["a"] if a["id"] == d["a"]), None)
-            foe = next((a for a in state["a"] if a["id"] == d["foe"]), None)
-            if mine and foe and not getattr(self, "_duel_seen", False):
-                self._duel_seen = True
-                self.look_at((mine["x"] + foe["x"]) / 2, (mine["y"] + foe["y"]) / 2)
-            box = pygame.Rect(W // 2 - 120, TOP + 4, 240, 30)
-            panel(surface, box, "red")
-            self.blocks.append(box)
-            names = f"{mine['n']} 대 {foe['n']}" if mine and foe else "일대일 승부"
-            text(surface, f"일대일 승부!  {names}", (box.centerx, box.y + 9), CREAM, anchor="center")
-            text(surface, f"남은 시간 {d['left']}초", (box.centerx, box.y + 22), GOLD, anchor="center")
-            return
         mine = sorted((a for a in state["a"] if a["f"] == me), key=lambda a: -a["pow"])[:8]
         rows = (len(mine) + 1) // 2
-        box = pygame.Rect(W // 2 - 190, 56, 380, 70 + rows * 28 + 36)
+        box = pygame.Rect(W // 2 - 190, 56, 380, 78 + rows * 28 + 36)
         veil = pygame.Surface((W, H), pygame.SRCALPHA)
         veil.fill((8, 6, 14, 150))
         surface.blit(veil, (0, 0))
         panel(surface, box)
         self.blocks.append(box)
         text(surface, f"적장 {d['name']}이(가) 일대일 승부를 청해 왔습니다!", (box.centerx, box.y + 12), GOLD, anchor="center")
-        text(surface, "받아들이면 나설 장수를 고르십시오. 진 쪽은 쓰러집니다.", (box.centerx, box.y + 32), CREAM, anchor="center")
+        text(surface, "나설 장수를 고르십시오. 공격은 무력, 방어는 통솔에 따릅니다.", (box.centerx, box.y + 30), CREAM, anchor="center")
+        text(surface, "이기면 적 총대장이 쓰러져 싸움이 끝납니다.", (box.centerx, box.y + 42), CREAM, anchor="center")
         mouse = ui.get("mouse", (-1, -1))
         for i, a in enumerate(mine):
-            rect = pygame.Rect(box.x + 10 + (i % 2) * 182, box.y + 52 + (i // 2) * 28, 178, 24)
-            button(surface, rect, f"{a['n']} 무{a['pow']} 병력 {a['t']:,}", rect.collidepoint(mouse), "wood")
+            rect = pygame.Rect(box.x + 10 + (i % 2) * 182, box.y + 60 + (i // 2) * 28, 178, 24)
+            button(surface, rect, f"{a['n']} 공{a['pow']} 방{a['lead']} 병{a['t']:,}", rect.collidepoint(mouse), "wood")
             self.buttons[f"duel_{a['id']}"] = rect
         refuse = pygame.Rect(box.centerx - 50, box.bottom - 32, 100, 24)
         button(surface, refuse, "거절한다", refuse.collidepoint(mouse), "red")
