@@ -194,6 +194,52 @@ LOOKS = {
     "부장 을": look(helm="silver", weapon="sword"),
 }
 _cache = {}
+ERA = None                  # 지금 그리는 때(서기). 장수의 나이가 얼굴에 나타난다
+ERA_HOOKS = []              # 때가 바뀌면 비워야 하는 다른 그림 저장소들
+BORN = {                    # 태어난 해 (대략)
+    "유비": 161, "관우": 160, "장비": 165, "조운": 168, "마초": 176, "황충": 148, "위연": 175, "관평": 178,
+    "주창": 165, "유봉": 190, "미방": 165, "황권": 170, "엄안": 150, "요화": 170, "마대": 180, "관흥": 205,
+    "장포": 205, "풍습": 180, "손건": 150, "제갈량": 181,
+    "조조": 155, "하후돈": 158, "하후연": 160, "조인": 168, "장료": 169, "허저": 170, "서황": 170, "악진": 165,
+    "우금": 160, "장합": 167, "이전": 175, "조홍": 155, "전위": 160, "방덕": 170, "문빙": 170, "조진": 185,
+    "조휴": 180, "곽가": 170, "순욱": 163,
+    "손견": 155, "손책": 175, "손권": 182, "주유": 175, "감녕": 170, "태사자": 166, "여몽": 178, "황개": 145,
+    "정보": 145, "한당": 150, "능통": 180, "주태": 170, "육손": 183, "반장": 180, "서성": 170, "장흠": 170,
+    "노숙": 172, "장소": 156,
+    "동탁": 139, "여포": 161, "화웅": 150, "원소": 154, "원술": 155, "안량": 160, "문추": 160, "원담": 175,
+    "원상": 178, "유표": 142, "유장": 162, "마등": 156, "한수": 150, "공손찬": 155, "황보숭": 110, "주준": 115,
+    "노식": 130, "장각": 140, "장로": 160, "답돈": 160, "장임": 165,
+}
+WHITE = (214, 208, 196)
+
+
+def set_era(year):
+    """그림의 때를 바꾼다. 바뀌면 이미 만든 그림을 버리고 다시 그린다."""
+    global ERA
+    if year != ERA:
+        ERA = year
+        _cache.clear()
+        for hook in ERA_HOOKS:
+            hook()
+
+
+def aged(name, lk):
+    """ERA 때의 나이에 맞게 수염과 머리색을 바꾼 모습."""
+    born = BORN.get(name)
+    if ERA is None or born is None:
+        return lk
+    age = ERA - born
+    lk = dict(lk)
+    if age >= 60:
+        lk["beard_c"] = WHITE
+        lk["beard"] = lk["beard"] or "short"
+    elif age >= 50:
+        lk["beard_c"] = tuple((a + b) // 2 for a, b in zip(lk["beard_c"], WHITE))
+        lk["beard"] = lk["beard"] or ("short" if age >= 55 else None)
+    elif age < 20 and name not in ("관우", "장비"):
+        lk["beard"] = None
+    lk["old"] = age
+    return lk
 
 
 def cached(fn):
@@ -334,7 +380,7 @@ def figure(name, faction, legs=0, armed=True):
                   armor=(130, 112, 96) if faction != C.YELLOW else (146, 112, 68),
                   weapon="spear")
     else:
-        lk = LOOKS.get(name) or look()
+        lk = aged(name, LOOKS.get(name) or look())
     cloth = lk["robe"] or C.FACTION_COLORS[faction]
     metal = {"silver": STEEL, "lion": GOLD, "crest": IRON, "general": (168, 130, 80), "soldier": (132, 134, 148),
              "scholar": (44, 40, 52), "scarf": (52, 134, 80), "turban": (232, 188, 52), "crown": GOLD}.get(lk["helm"],
@@ -344,7 +390,8 @@ def figure(name, faction, legs=0, armed=True):
     hair = lk["beard_c"] if lk["beard"] else HAIR
     armor = lk["armor"]
     palette = {"C": cloth, "c": shade(cloth, 0.68), "A": armor, "a": shade(armor, 0.7), "H": shade(armor, 1.3),
-               "G": GOLD, "L": LEATHER, "S": lk["skin"], "s": shade(lk["skin"], 0.82), "B": BOOT, "K": HAIR,
+               "G": GOLD, "L": LEATHER, "S": lk["skin"], "s": shade(lk["skin"], 0.82), "B": BOOT,
+               "K": (150, 146, 142) if lk.get("old", 0) >= 55 else HAIR,
                "E": INK, "W": (248, 240, 228), "M": metal, "m": shade(metal, 0.7), "P": plume, "R": (206, 50, 44),
                "O": (188, 112, 44)}
     image = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)

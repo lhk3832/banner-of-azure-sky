@@ -17,6 +17,7 @@ from . import scenes
 from .campaign import Campaign
 from .pixel import GOLD, GREEN, H, W, scaled
 from .render import GameView, Renderer
+from .world import josa
 from .tutorial import Tutorial
 
 FADE = 0.3
@@ -146,7 +147,7 @@ class Battle(scenes.Scene):
                     self.view.say("먼저 도울 우리 장수를 고르십시오.", GOLD, 2.0)
                 elif self.command("help", v=value["id"]):
                     self.note("move")
-                    self.view.say(f"{value['n']}를 돕는다.", GREEN, 1.6)
+                    self.view.say(f"{josa(value['n'], '을', '를')} 돕는다.", GREEN, 1.6)
             elif self.command("army", v=value["id"]):
                 self.note("attack")
         elif kind == "city":

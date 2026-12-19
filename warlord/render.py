@@ -365,6 +365,7 @@ class Renderer:
         pygame.draw.polygon(surface, INK, pts, 1)
 
     def _army(self, surface, view, a, selected, me, clock):
+        art.set_era(C.WARS[view.state["war"]]["year"])
         x, y = view.pos[a["id"]][:2]
         sx, sy = self.screen_of(x, y)
         if not (-50 < sx < W + 50 and -30 < sy < H + 50):

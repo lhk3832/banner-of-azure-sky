@@ -14,6 +14,9 @@ ENTER = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
 _cache = {}
 
 
+art.ERA_HOOKS.append(_cache.clear)
+
+
 def once(key, make):
     if key not in _cache:
         _cache[key] = make()
@@ -269,6 +272,7 @@ class Base(Scene):
         self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
         upcoming = app.campaign.next_war()
         self.year = C.base_year(self.faction, upcoming)
+        art.set_era(self.year)
         # 다음 전쟁에서 같이 싸울 동맹군(예: 황건적 토벌의 황보숭)도 함께 서 있다
         mine = C.cast(upcoming, self.faction)[0] if upcoming else {}
         friends = [(n, f) for f, names in mine.items() if f != self.faction for n in names][:4]
@@ -531,6 +535,7 @@ class WarSelect(Scene):
 
     def _info(self, surface, record):
         war = C.WARS[self.pick]
+        art.set_era(war["year"])
         foe = C.foe_of(self.pick, self.faction)
         box = self.PANEL
         panel(surface, box)
@@ -599,6 +604,7 @@ class Depart(Scene):
     def draw(self, surface):
         faction, t = self.faction, min(self.t, self.SECONDS)
         war = C.WARS[self.war_id]
+        art.set_era(war["year"])
         gradient(surface, (0, 0, W, H), [(0, (84, 118, 176)), (0.5, (250, 190, 128)), (0.7, (255, 226, 160))])
         mountains_at = int(t * 8)
         far = once("far", lambda: self._hills((132, 118, 148), 5, 110))
@@ -681,6 +687,7 @@ class Result(Scene):
     def draw(self, surface):
         r, faction, clock = self.result, self.faction, self.app.clock
         war = C.WARS[r["war"]]
+        art.set_era(war["year"])
         won = r["won"]
         if won:
             gradient(surface, (0, 0, W, H), [(0, (116, 62, 70)), (0.5, (246, 160, 84)), (0.8, (255, 224, 140))])
