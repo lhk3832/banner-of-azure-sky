@@ -1,4 +1,4 @@
-"""창을 띄우지 않고 실제 게임 장면을 screenshots/ 에 저장한다 (2배 크기).
+﻿"""창을 띄우지 않고 실제 게임 장면을 screenshots/ 에 저장한다 (2배 크기).
 
 화면 흐름은 게임의 App 을 그대로 쓰고, 전투는 AI 끼리 진행시켜 그린다.
 """
@@ -113,13 +113,14 @@ def clash(w):
 def siege(w):
     for city in w.cities.values():
         group = [a for a in w.alive_armies() if a.fighting == (city.x, city.y)]
-        if city.hq and len(group) >= 2 and city.garrison < city.max_garrison * 0.6:
+        if city.hq and group and city.garrison < city.max_garrison * 0.9:
             return (city.x, city.y), None
 
 
-battle("hanzhong", {"09_march": marching, "10_clash": clash, "11_siege": siege})
+battle("chibi", {"09_march": marching, "10_clash": clash, "11_siege": siege})
 scene("result", {"war": "hanzhong", "won": True, "slain": ["하후연", "장료"], "fallen": ["황충"],
                  "reason": "적의 본진을 차지"}, shot="12_victory")
 scene("result", {"war": "hanzhong", "won": False, "slain": ["서황"],
                  "fallen": ["황충", "마초"], "reason": "아군의 장수가 모두 쓰러짐"}, shot="13_defeat")
 folder.cleanup()
+

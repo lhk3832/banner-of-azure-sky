@@ -21,7 +21,7 @@ from warlord.tutorial import PRAISE_SECONDS, STEPS, Tutorial  # noqa: E402
 from warlord.world import World  # noqa: E402
 
 
-BEFORE_HANZHONG = ["yellow", "bowang", "xinye", "changban", "chibi"]
+BEFORE_HANZHONG = C.wars_for(C.SHU)[:C.wars_for(C.SHU).index("hanzhong")]
 
 
 def quiet_world(war="hanzhong", faction=C.SHU):
@@ -74,27 +74,35 @@ class WarTest(unittest.TestCase):
             self.assertGreaterEqual(len(C.wars_for(faction)), 8)
         for war_id, war in C.WARS.items():
             self.assertEqual(len(war["forts"]), len(C.FORT_CELLS))
-            for faction in war["sides"]:
+            for faction in war["play"]:
                 world = World(war_id, faction, seed=1)
+                mine, theirs = C.cast(war_id, faction)
                 self.assertEqual(len(world.cities), 9)
-                self.assertEqual(len(world.alive_armies(faction)), 8)
+                self.assertEqual(world.foe, next(iter(theirs)))
+                own = min(8, len(mine[faction]))
+                allies = sum(len(v) for f, v in mine.items() if f != faction)
+                self.assertGreaterEqual(len(world.alive_armies(faction)), own + allies)
+                self.assertGreaterEqual(len([a for a in world.armies.values() if a.faction == faction]), own)
+                self.assertLessEqual(len(world.snapshot(faction, [])["roster"]), 8)
                 self.assertGreaterEqual(len(world.alive_armies(world.foe)), C.MIN_DEFENDERS)
                 for unit in world.armies.values():
                     self.assertTrue(world.map.passable(*unit.cell), (war_id, unit.name))
-            for faction, names in war["foes"].items():
-                self.assertTrue(set(names) <= {g[0] for g in C.GENERALS[faction]}, war_id)
+            teams = war["teams"] if "teams" in war else (*war["mine"].values(), war["against"])
+            for team in teams:
+                for names in team.values():
+                    self.assertTrue(set(names) <= set(C.STATS), war_id)
 
     def test_fallen_enemy_generals_stay_dead(self):
-        world = World("hanzhong", C.SHU, gone={"하후연", "장료"})
+        world = World("hanzhong", C.SHU, gone={"조진", "조휴"})
         names = [a.name for a in world.alive_armies(C.WEI)]
-        self.assertEqual(sorted(names), ["서황", "우금", "조인", "하후돈", "허저"])
-        everyone = {g[0] for g in C.GENERALS[C.WEI]}
+        self.assertEqual(sorted(names), ["서황", "장합", "하후돈", "허저"])
+        everyone = set(C.cast("hanzhong", C.SHU)[1][C.WEI])
         world = World("hanzhong", C.SHU, gone=everyone)
-        self.assertEqual([a.name for a in world.alive_armies(C.WEI)], [d[0] for d in C.DEPUTIES])
+        self.assertEqual([a.name for a in world.alive_armies(C.WEI)], [d[0] for d in C.DEPUTIES[:C.MIN_DEFENDERS]])
 
     def test_enemy_generals_are_stronger(self):
         world = World("hanzhong", C.SHU, seed=1)
-        mine, theirs = army(world, "관우"), army(world, "하후돈")
+        mine, theirs = army(world, "황충"), army(world, "하후돈")
         theirs.power, theirs.troops = mine.power, mine.troops
         self.assertGreater(world._attack_power(theirs), world._attack_power(mine) * 1.1)
         for unit in (mine, theirs):
@@ -106,18 +114,18 @@ class WarTest(unittest.TestCase):
 
     def test_dead_general_never_returns(self):
         world = quiet_world()
-        guan = army(world, "관우")
+        guan = army(world, "황충")
         place(guan, 500, 500)
         world._hurt(guan, 10 ** 9)
         run(world, 30)
         self.assertFalse(guan.alive)
-        self.assertIn("관우", world.snapshot(C.SHU, [])["dead"])
-        self.assertIn("관우", world.snapshot(C.WEI, [])["slain"])
+        self.assertIn("황충", world.snapshot(C.SHU, [])["dead"])
+        self.assertIn("황충", world.snapshot(C.WEI, [])["slain"])
         self.assertFalse(world.order_move(C.SHU, guan.id, 300, 300))
 
     def test_orders_only_for_own_living_armies(self):
         world = quiet_world()
-        guan = army(world, "관우")
+        guan = army(world, "황충")
         self.assertFalse(world.order_move(C.WEI, guan.id, 100, 100))
         self.assertFalse(world.order_move(C.SHU, 9999, 100, 100))
         self.assertFalse(world.order_move(C.SHU, guan.id, math.nan, 100))
@@ -161,13 +169,14 @@ class WarTest(unittest.TestCase):
         world = quiet_world()
         world.cities["fm"].owner = C.SHU
         world.cities["fa"].owner = C.SHU
+        world.cities["fc"].owner = C.SHU
         world.clock = C.MATCH_SECONDS
         world.step()
         self.assertEqual(world.winner, C.SHU)
 
     def test_refill_in_own_city_costs_food(self):
         world = quiet_world()
-        guan = army(world, "관우")
+        guan = army(world, "황충")
         home = world.capital(C.SHU)
         place(guan, home.x, home.y)
         guan.troops = 1000
@@ -197,14 +206,14 @@ class CampaignTest(unittest.TestCase):
             campaign = Campaign(path)
             self.assertIsNone(campaign.faction)
             campaign.faction = C.SHU
-            campaign.finish("hanzhong", False, ["하후연", "부장 갑"])
-            self.assertEqual(campaign.record, {"cleared": [], "slain": ["하후연"]})
+            campaign.finish("hanzhong", False, ["조진", "부장 갑"])
+            self.assertEqual(campaign.record, {"cleared": [], "slain": ["조진"]})
             for war_id in C.wars_for(C.SHU):
                 campaign.finish(war_id, True, [])
             again = Campaign(path)
             self.assertEqual(again.faction, C.SHU)
             self.assertTrue(again.unified())
-            self.assertEqual(again.record["slain"], ["하후연"])
+            self.assertEqual(again.record["slain"], ["조진"])
             with open(path, "w", encoding="utf-8") as f:
                 f.write("{broken")
             self.assertIsNone(Campaign(path).faction)
@@ -216,8 +225,12 @@ class UnlockTest(unittest.TestCase):
         for faction in C.FACTIONS:
             campaign.faction = faction
             wars = C.wars_for(faction)
-            years = [C.WARS[w]["year"] for w in wars]
-            self.assertEqual((wars[0], years), ("yellow", sorted(years)))
+            main = [w for w in wars if not C.WARS[w].get("extra")]
+            side = [w for w in wars if C.WARS[w].get("extra")]
+            self.assertEqual(main[0], "yellow")
+            for group in (main[1:], side):
+                years = [C.WARS[w]["year"] for w in group]
+                self.assertEqual(years, sorted(years))
             for count, war_id in enumerate(wars, 1):
                 self.assertEqual(campaign.unlocked(), wars[:count])
                 campaign.finish(war_id, False, [])
@@ -309,13 +322,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.server.rooms, {})
 
     def test_gone_generals_are_left_out(self):
-        self.join(C.SHU, gone=["하후연"])
-        self.assertNotIn("하후연", [a.name for a in self.server.rooms["hanzhong"].world.alive_armies(C.WEI)])
+        self.join(C.SHU, gone=["조진"])
+        self.assertNotIn("조진", [a.name for a in self.server.rooms["hanzhong"].world.alive_armies(C.WEI)])
 
     def test_orders_and_leaving_closes_the_room(self):
         conn = self.join(C.SHU)
         world = self.server.rooms["hanzhong"].world
-        guan, enemy = army(world, "관우"), army(world, "장료")
+        guan, enemy = army(world, "황충"), army(world, "조휴")
         conn.send({"t": "move", "a": enemy.id, "x": 100, "y": 100})
         conn.send({"t": "move", "a": guan.id, "x": guan.x + 200, "y": guan.y})
         self.assertTrue(self.wait(lambda: guan.order is not None))
@@ -474,7 +487,7 @@ class FlowTest(unittest.TestCase):
     def test_victory_is_recorded(self):
         self.to_battle()
         world = self.server.rooms["hanzhong"].world
-        world._hurt(army(world, "하후연"), 10 ** 9)
+        world._hurt(army(world, "조진"), 10 ** 9)
         world._capture(world.capital(C.WEI), C.SHU)
         end = time.time() + 8
         while not isinstance(self.app.scene, scenes.Result) and time.time() < end:
@@ -483,7 +496,7 @@ class FlowTest(unittest.TestCase):
         self.assertIsInstance(self.app.scene, scenes.Result)
         self.assertTrue(self.app.scene.result["won"])
         record = Campaign(self.app.campaign.path).record
-        self.assertEqual(record, {"cleared": BEFORE_HANZHONG + ["hanzhong"], "slain": ["하후연"]})
+        self.assertEqual(record, {"cleared": BEFORE_HANZHONG + ["hanzhong"], "slain": ["조진"]})
 
 
 if __name__ == "__main__":

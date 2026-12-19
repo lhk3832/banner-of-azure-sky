@@ -13,7 +13,7 @@ GAMES = int(sys.argv[1]) if len(sys.argv) > 1 else 10
 
 for war_id, war in C.WARS.items():
     row = []
-    for faction in war["sides"]:
+    for faction in war["play"]:
         wins, seconds, fallen, slain = 0, 0.0, 0, 0
         for seed in range(GAMES):
             world = World(war_id, faction, seed=seed)

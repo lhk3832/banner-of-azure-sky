@@ -41,7 +41,7 @@ class GameServer:
         war_id, faction, gone = hello.get("war"), hello.get("faction"), hello.get("gone", [])
         if hello.get("t") != "join" or not isinstance(war_id, str) or war_id not in C.WARS:
             return None
-        if type(faction) is not int or faction not in C.FACTIONS or faction not in C.WARS[war_id]["sides"]:
+        if type(faction) is not int or faction not in C.FACTIONS or faction not in C.WARS[war_id]["play"]:
             return None
         if not isinstance(gone, list) or len(gone) > 80 or not all(isinstance(n, str) for n in gone):
             return None

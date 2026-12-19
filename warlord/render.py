@@ -375,7 +375,7 @@ class Renderer:
         if a["id"] == selected:
             pygame.draw.ellipse(surface, GOLD, (sx - 22, sy - 8, 44, 18), 2)
         else:
-            pygame.draw.ellipse(surface, color if a["f"] == me else shade(color, 0.8), (sx - 17, sy - 6, 34, 13), 1)
+            pygame.draw.ellipse(surface, color if a["tm"] == me else shade(color, 0.8), (sx - 17, sy - 6, 34, 13), 1)
         count = max(2, min(8, int(a["t"] // 620) + 1))
         lunge = int(max(0.0, math.sin(clock * 9 + a["id"])) * 3) * face if a["fight"] else 0
         slots = [(-19, -4), (-19, 8), (-31, 2), (-31, 14), (-8, 13), (-43, -4), (-43, 9), (4, 16)][:count]
@@ -459,7 +459,7 @@ class Renderer:
         text(surface, f"군량 {state['food']:,}", (220, 9), CREAM, anchor="midleft")
         text(surface, f"성 {held}/{len(state['c'])}", (312, 9), CREAM, anchor="midleft")
         foe = state["foe"]
-        alive = sum(a["f"] == foe for a in state["a"])
+        alive = sum(a["tm"] == foe for a in state["a"])
         text(surface, f"적 {C.FACTION_NAMES[foe]} · 장수 {alive}", (380, 9), shade(C.FACTION_COLORS[foe], 1.7),
              anchor="midleft")
         left = state["left"]
@@ -480,8 +480,7 @@ class Renderer:
     def _roster(self, surface, state, me, selected):
         by_name = {a["n"]: a for a in state["a"] if a["f"] == me}
         self.roster = []
-        for i, spec in enumerate(C.GENERALS[me]):
-            name = spec[0]
+        for i, name in enumerate(state["roster"]):
             row = pygame.Rect(W - ROSTER_W - 2, TOP + 3 + i * 33, ROSTER_W, 31)
             a = by_name.get(name)
             chosen = a is not None and a["id"] == selected
@@ -535,7 +534,7 @@ class Renderer:
         for a in state["a"]:
             px, py = at(*view.pos[a["id"]][:2])
             pygame.draw.rect(surface, INK, (px - 2, py - 2, 4, 4))
-            pygame.draw.rect(surface, shade(C.FACTION_COLORS[a["f"]], 1.8 if a["f"] == me else 1.2), (px - 1, py - 1, 2, 2))
+            pygame.draw.rect(surface, shade(C.FACTION_COLORS[a["f"]], 1.8 if a["tm"] == me else 1.2), (px - 1, py - 1, 2, 2))
         surface.set_clip(rect)
         pygame.draw.rect(surface, CREAM, (*at(int(self.cam[0]), int(self.cam[1])), int(W * kx), int(H * ky)), 1)
         surface.set_clip(None)
@@ -575,7 +574,7 @@ class Renderer:
         text(surface, f"{tutorial.index + 1}/{len(STEPS)}  T 건너뛰기", (area.right, area.bottom + 2), CREAM,
              anchor="topright")
         if tutorial.step[0] == "select" and int(view.clock * 3) % 2:
-            pygame.draw.rect(surface, GOLD, (W - ROSTER_W - 4, TOP + 1, ROSTER_W + 4, 33 * len(C.GENERALS[me]) + 2), 2)
+            pygame.draw.rect(surface, GOLD, (W - ROSTER_W - 4, TOP + 1, ROSTER_W + 4, 33 * len(view.state["roster"]) + 2), 2)
 
     def _help(self, surface):
         lines = ["장수 선택 : 클릭 / 1~8", "진군 : 빈 땅 클릭", "공격 : 적 부대·성 클릭", "R 귀환   X 정지",

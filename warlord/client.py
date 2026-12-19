@@ -141,6 +141,8 @@ class Battle(scenes.Scene):
         elif kind == "army":
             if value["f"] == self.faction:
                 self.select(value["id"])
+            elif value["tm"] == self.faction:
+                self.view.say(f"{value['n']}의 군은 같은 편이다. 스스로 싸운다.", GOLD, 2.0)
             elif self.command("army", v=value["id"]):
                 self.note("attack")
         elif kind == "city":
@@ -227,7 +229,8 @@ class Battle(scenes.Scene):
             if self.tutorial and self.tutorial.active:
                 self.tutorial.skip()
         elif code in NUMBER_KEYS and state:
-            name = C.GENERALS[self.faction][NUMBER_KEYS[code]][0]
+            names = state["roster"]
+            name = names[NUMBER_KEYS[code]] if NUMBER_KEYS[code] < len(names) else None
             a = next((a for a in state["a"] if a["n"] == name and a["f"] == self.faction), None)
             if a:
                 self.select(a["id"], look=True)

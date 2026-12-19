@@ -532,13 +532,15 @@ class WarSelect(Scene):
         kind = "외전 · " if war.get("extra") else ""
         text(surface, f"{kind}서기 {war['year']}년 · 상대 {C.FACTION_NAMES[foe]}", (box.centerx, box.y + 40), CREAM,
              anchor="center")
-        text(surface, "난이도 " + "★" * war.get("stars", war["level"]) + "☆" * (3 - war.get("stars", war["level"])), (box.centerx, box.y + 56),
+        stars = max(1, C.level_of(self.pick, self.faction))
+        text(surface, "난이도 " + "★" * stars + "☆" * (3 - stars), (box.centerx, box.y + 56),
              (255, 180, 90), anchor="center")
         for i, line in enumerate(wrap(war["story"], box.w - 24)[:4]):
             text(surface, line, (x, box.y + 70 + i * 13), CREAM)
         text(surface, "적장", (x, box.y + 121), MUTED)
         slain = [] if self.REPLAY else record["slain"]
-        for i, name in enumerate(war["foes"][foe]):
+        mine, theirs = C.cast(self.pick, self.faction)
+        for i, name in enumerate(theirs[foe][:8]):
             col, row = i % 4, i // 4
             px, py = x + col * 46, box.y + 138 + row * 38
             surface.blit(art.portrait(name, foe), (px + 6, py))
@@ -546,9 +548,11 @@ class WarSelect(Scene):
                 pygame.draw.line(surface, RED, (px + 7, py + 1), (px + 30, py + 24), 3)
                 pygame.draw.line(surface, RED, (px + 30, py + 1), (px + 7, py + 24), 3)
             text(surface, name, (px + 19, py + 31), MUTED if name in slain else CREAM, anchor="center")
-        text(surface, "아군", (x, box.y + 217), MUTED)
-        for i, general in enumerate(C.GENERALS[self.faction]):
-            surface.blit(art.portrait(general[0], self.faction), (x + 6 + (i % 4) * 46, box.y + 231 + i // 4 * 27))
+        text(surface, "아군 · 같이 싸우는 군" if len(mine) > 1 else "아군", (x, box.y + 217), MUTED)
+        friends = [(n, self.faction) for n in C.lord_names(self.pick, self.faction)]
+        friends += [(n, f) for f, names in mine.items() if f != self.faction for n in names]
+        for i, (name, owner) in enumerate(friends[:12]):
+            surface.blit(art.portrait(name, owner), (x + (i % 6) * 29, box.y + 231 + i // 6 * 28))
         text(surface, f"본진 {josa(war['hq'][foe], '을', '를')} 차지하면 승리", (box.centerx, box.y + 295), GOLD, anchor="center")
         button(surface, self.GO, self.ACTION, self.hover(self.GO))
         button(surface, self.BACK, "기지로", self.hover(self.BACK), "wood")
@@ -604,7 +608,7 @@ class Depart(Scene):
         self._gate(surface, 40 - int(max(0, t - 1.2) * 46))
         march = max(0.0, t - 0.5) * 104
         frame = int(self.app.clock * 6) % 2
-        column = [C.LORD_NAMES[faction]] + [g[0] for g in C.GENERALS[faction]]
+        column = [C.LORD_NAMES[faction]] + C.lord_names(self.war_id, faction)
         for i, name in enumerate(column):
             x = 40 + march - i * 62
             if x > 36 and x < W + 60:
@@ -697,7 +701,7 @@ class Result(Scene):
         text(surface, f"{head} — {r['reason']}", (W // 2, 66), CREAM, anchor="center")
         if won and not replay and r["war"] == C.FINAL_WAR and not self.app.campaign.unified():
             text(surface, "본편을 마쳤습니다. 외전이 지도에 나타납니다!", (W // 2, 80), GOLD, anchor="center")
-        names = [C.LORD_NAMES[faction]] + [g[0] for g in C.GENERALS[faction] if g[0] not in r["fallen"]]
+        names = [C.LORD_NAMES[faction]] + [n for n in C.lord_names(r["war"], faction) if n not in r["fallen"]]
         for i, name in enumerate(names):
             x = W // 2 + int((i - (len(names) - 1) / 2) * 62)
             jump = int(abs(math.sin(clock * 5 + i)) * 7) if won else 0
