@@ -536,6 +536,42 @@ class Renderer:
                     if beat < 0.2:
                         pygame.draw.line(surface, (255, 255, 230), (mx - 4, my - 4), (mx + 4, my + 4), 2)
                         pygame.draw.line(surface, (255, 255, 230), (mx + 4, my - 4), (mx - 4, my + 4), 2)
+            if "분노" in a["st"]:                                  # 필살기가 켜진 장수는 칠 때마다 큰 효과가 터진다
+                self._rage_hit(surface, a, (x0, y0), (x1, y1 - 8), beat, int(view.clock * 2.6 + a["id"] * 0.37))
+
+    def _rage_hit(self, surface, a, src, dst, beat, n):
+        """분노(필살기) 중인 장수가 칠 때마다: 베는 초승달 궤적, 퍼지는 충격 고리, 번쩍이는 불꽃."""
+        u = min(1.0, beat / 0.5)
+        if u >= 1.0:
+            return
+        x, y = dst
+        color = shade(C.FACTION_COLORS[a["f"]], 1.9)
+        fade = 1 - u
+        if a["k"] == "bow":                                         # 활: 굵은 화살이 꿰뚫는다
+            sx, sy = src[0], src[1] - 10
+            k = min(1.0, u * 2.2)
+            hx, hy = sx + (x - sx) * k, sy + (y - sy) * k
+            pygame.draw.line(surface, color, (sx + (hx - sx) * 0.4, sy + (hy - sy) * 0.4), (hx, hy), 3)
+            pygame.draw.line(surface, (255, 255, 235), (sx + (hx - sx) * 0.6, sy + (hy - sy) * 0.6), (hx, hy), 1)
+        else:                                                       # 칼·창: 번뜩이는 초승달 궤적
+            sweep = 0.3 + u * 1.2
+            side = 1 if n % 2 else -1
+            r = 22 + u * 10
+            pts = []
+            for i in range(9):
+                ang = side * (-1.1 + sweep * i / 8)
+                pts.append((x + math.cos(ang) * r * side * -1, y + math.sin(ang) * r))
+            if len(pts) > 1:
+                pygame.draw.lines(surface, (255, 255, 240), False, pts, max(1, int(4 * fade) + 1))
+                pygame.draw.lines(surface, color, False, [(px, py + 2) for px, py in pts], max(1, int(3 * fade)))
+        pygame.draw.circle(surface, (255, 226, 150), (int(x), int(y)), int(4 + u * 26), 2)         # 충격 고리
+        for i in range(8):
+            ang = i * math.tau / 8 + n
+            r1 = 8 + u * 22
+            pygame.draw.rect(surface, (255, 120, 70) if i % 2 else (255, 240, 170),
+                             (x + math.cos(ang) * r1, y + math.sin(ang) * r1 * 0.7, 3, 3))
+        if u < 0.25:
+            pygame.draw.circle(surface, (255, 255, 235), (int(x), int(y)), int(10 * (1 - u / 0.25)) + 2)
 
     def _deaths(self, surface, view):
         for left, x, y, faction, name in view.fx:

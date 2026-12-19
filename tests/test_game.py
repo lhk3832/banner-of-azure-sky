@@ -751,6 +751,18 @@ class SlotTest(unittest.TestCase):
         self.assertEqual(Campaign.peek(app.slot_path(1)).faction, C.WEI)
 
 
+    def test_rage_hit_effect_draws_for_every_kind(self):
+        from warlord.render import Renderer
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        pygame.init()
+        surface = pygame.Surface((640, 360))
+        renderer = Renderer("chibi")
+        for kind in ("spear", "cav", "bow"):
+            unit = {"f": C.SHU, "k": kind}
+            for beat in (0.0, 0.2, 0.45, 0.8):
+                renderer._rage_hit(surface, unit, (200, 200), (230, 200), beat, 3)
+
+
 if __name__ == "__main__":
     unittest.main()
 
