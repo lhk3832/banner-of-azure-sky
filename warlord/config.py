@@ -370,6 +370,31 @@ def level_of(war_id, faction):
     return war.get("by", {}).get(faction, war["level"])
 
 
+def base_year(faction, war_id):
+    """기지의 때. 다음 전쟁의 해 (모두 마쳤으면 마지막 해)."""
+    return WARS[war_id]["year"] if war_id else max(w["year"] for w in WARS.values())
+
+
+def staff_at(faction, year):
+    """그 해에 군주 곁에 있을 만한 장수들 (그 해까지의 전쟁에 군주 편으로 나선 순서, 최대 8명)."""
+    seen = []
+    for war_id in sorted(wars_for(faction), key=lambda w: WARS[w]["year"]):
+        if WARS[war_id]["year"] > year:
+            break
+        for name in lord_names(war_id, faction):
+            if name not in seen and name != LORD_NAMES[faction]:
+                seen.append(name)
+    return seen[:8] or list(CAMP[faction][:2])
+
+
+# 군주 곁의 책사: (이 해부터, 이름)
+ADVISOR_BY_YEAR = ([(0, "손건"), (207, "제갈량")], [(0, "순욱"), (196, "곽가")], [(0, "장소"), (200, "노숙")])
+
+
+def advisor_at(faction, year):
+    return [n for y, n in ADVISOR_BY_YEAR[faction] if y <= year][-1]
+
+
 def foe_of(war_id, faction):
     """이 전쟁에서 faction 의 상대 군주(적 편의 맏이)."""
     return next(iter(cast(war_id, faction)[1]))

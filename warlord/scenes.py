@@ -268,6 +268,9 @@ class Base(Scene):
         self.speech = None                  # (말한 사람, 말, x, y, 남은 시간)
         self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
         upcoming = app.campaign.next_war()
+        self.year = C.base_year(self.faction, upcoming)
+        self.staff = C.staff_at(self.faction, self.year)
+        self.advisor = C.advisor_at(self.faction, self.year)
         if upcoming is None:
             greeting = "천하가 모두 주공의 것입니다! 지난 싸움은 회상에서 다시 할 수 있습니다."
         elif not app.campaign.record["cleared"]:
@@ -279,9 +282,8 @@ class Base(Scene):
 
     def people(self):
         """(이름, 발 x, 발 y). 클릭해서 말을 걸 수 있는 사람들."""
-        names = [g[0] for g in C.GENERALS[self.faction]]
-        return [(name, *spot) for name, spot in zip(names, self.SPOTS)] + [
-            (C.FACTION_ADVISORS[self.faction], 372, 262), (C.LORD_NAMES[self.faction], 320, 268)]
+        return [(name, *spot) for name, spot in zip(self.staff, self.SPOTS)] + [
+            (self.advisor, 372, 262), (C.LORD_NAMES[self.faction], 320, 268)]
 
     def event(self, e):
         if self.clicked(e, self.GO) or self.key(e, *ENTER):
@@ -301,8 +303,8 @@ class Base(Scene):
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for name, x, y in self.people():
                 if pygame.Rect(x - 20, y - 66, 40, 70).collidepoint(e.pos):
-                    line = GENERAL_LINES.get(name)
-                    if name == C.FACTION_ADVISORS[self.faction]:
+                    line = GENERAL_LINES.get(name) or f"{name}: 주공의 명을 기다리고 있습니다."
+                    if name == self.advisor:
                         line = self.greeting
                     elif name == C.LORD_NAMES[self.faction]:
                         line = C.FACTION_MOTTOS[self.faction] + "."
@@ -379,7 +381,7 @@ class Base(Scene):
         if self.speech:
             name, line, x, y, _ = self.speech
         else:
-            name, line, x, y = C.FACTION_ADVISORS[faction], self.greeting, 372, 192
+            name, line, x, y = self.advisor, self.greeting, 372, 192
         self._bubble(surface, name, line, x, y)
         button(surface, self.GO, "작전 회의 (출전)", self.hover(self.GO))
         button(surface, self.STORY, "이야기 다시", self.hover(self.STORY), "wood")
