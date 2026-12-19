@@ -116,10 +116,13 @@ def flame(pic, x, y, size, t, seed=0):
                                          (x + s * 0.3 + sway, y - s * 0.7), (x + s * 0.5, y)])
 
 
-def soldiers(pic, faction, kind, spots, face, t, tint=None):
-    """작은 병사 무리. spots: [(x, y, 기울기)]"""
+MIX = ("spear", "cav", "bow")                                      # 창병·기병·궁병이 섞여 서 있다
+
+
+def soldiers(pic, faction, kind, spots, face, t, tint=None, offset=0):
+    """작은 병사 무리. spots: [(x, y, 기울기)]. kind 가 "mixed" 면 창병·기병·궁병을 섞는다."""
     for i, (x, y, tilt) in enumerate(spots):
-        img = big(art.soldier(faction, kind, int(t * 6 + i) % 2, face), 4)
+        img = big(art.soldier(faction, MIX[(i + offset) % 3] if kind == "mixed" else kind, int(t * 6 + i) % 2, face), 4)
         if tilt:
             img = pygame.transform.rotate(img, tilt)
         pic.blit(img, (x - img.get_width() // 2, y - img.get_height()))
@@ -143,7 +146,7 @@ def scene_appear(pic, c, p, t, style):
     for i in range(5):                                             # 뒤따르는 병사
         sx = x - 54 - i * 26
         soldiers_x = [(sx, GROUND + 12 + (i % 2) * 8, 0)]
-        soldiers(pic, c["faction"], "spear", soldiers_x, 1, t + i * 0.3)
+        soldiers(pic, c["faction"], "mixed", soldiers_x, 1, t + i * 0.3, offset=i)
     hero = big(hero_image(c, int(t * 5) % 2 if p < 0.7 else 0), 4)
     pic.blit(hero, (x - hero.get_width() // 2, GROUND + 14 - hero.get_height()))
     if p < 0.75:                                                   # 먼지
@@ -300,6 +303,14 @@ def cavalry(pic, faction, x, y, face, q, t, i):
             pygame.draw.circle(pic, (190, 176, 140), (int(rx - 10 + k * 10), int(ry + 14 - (t * 8 + k) % 6)), 3, 1)
 
 
+def foot_troops(pic, target, p, t, x0=330):
+    """기병 곁에 선 창병과 궁병. 충격이 닿으면 쓰러진다."""
+    for i, kind in enumerate(("spear", "bow", "spear")):
+        fall = max(0.0, min(1.0, (p - 0.3 - i * 0.08) / 0.4))
+        x, y = x0 + i * 34 + fall * 26, GROUND + 8 + i * 10
+        soldiers(pic, target, kind, [(x, y, min(85, fall * 90))], -1, t)
+
+
 def cav_spots(x0=250, face=-1):
     return [(x0 + (i % 2) * 72 + (i // 2) * 36, GROUND + 18 + (i // 2) * 22) for i in range(4)]
 
@@ -309,7 +320,7 @@ def scene_hit(pic, c, p, t, style):
     foe_face = -1
     if style == "heal":
         spots = [(x, y + int(10 * (1 - ease(p / 0.6))), 0) for x, y in ranks(120, 1)]
-        soldiers(pic, own, "spear", spots, 1, t)
+        soldiers(pic, own, "mixed", spots, 1, t)
         glow(pic, (190, GROUND - 20), 140, (140, 255, 170), 90)
         for i in range(30):
             q = (t * 0.8 + i * 0.13) % 1
@@ -322,8 +333,8 @@ def scene_hit(pic, c, p, t, style):
         for i, (x, row) in enumerate(ring):
             push = ease((p - 0.15 - i * 0.04) / 0.6)
             dx = (-1 if x < 224 else 1) * push * 70
-            soldiers(pic, target, "spear", [(x + dx, GROUND + 14 + row * 9 - int(push * 6), -85 * push * (1 if x < 224 else -1))],
-                     1 if x < 224 else -1, t)
+            soldiers(pic, target, "mixed", [(x + dx, GROUND + 14 + row * 9 - int(push * 6), -85 * push * (1 if x < 224 else -1))],
+                     1 if x < 224 else -1, t, offset=i)
         pic.blit(hero, (224 - hero.get_width() // 2, GROUND + 14 - hero.get_height()))
         for k in range(10):                                        # 휘둘러 갈라낸 창끝의 궤적
             ang = -2.6 + k * 0.5 + p * 1.5
@@ -331,15 +342,17 @@ def scene_hit(pic, c, p, t, style):
                              (224 + math.cos(ang) * 92, GROUND - 40 + math.sin(ang) * 66), 2)
     elif style == "buff":                                          # 돌격: 아군이 몰아치자 적 기병이 말에서 떨어진다
         go = ease(p) * 130
-        soldiers(pic, own, "spear", [(x + go, y, 0) for x, y in ranks(30, 1)], 1, t * 1.4)
+        soldiers(pic, own, "mixed", [(x + go, y, 0) for x, y in ranks(30, 1)], 1, t * 1.4)
         glow(pic, (110 + go, GROUND - 20), 100, (255, 80, 50), 90)
         for i in range(8):
             y = 50 + i * 14
             pygame.draw.line(pic, (255, 220, 190), (10 + (t * 400 + i * 70) % 150, y), (50 + (t * 400 + i * 70) % 150, y), 2)
+        foot_troops(pic, target, p - 0.1, t, 345)
         for i, (x, y) in sorted(enumerate(cav_spots(235)), key=lambda it: it[1][1]):
             cavalry(pic, target, x, y, foe_face, (p - 0.35 - i * 0.05) / 0.55, t, i)
     elif style == "fire":                                          # 불길에 놀란 말이 날뛰고 기병이 떨어진다
         spots = cav_spots(195)
+        foot_troops(pic, target, p, t, 330)
         for i, (x, y) in sorted(enumerate(spots), key=lambda it: it[1][1]):
             cavalry(pic, target, x, y, foe_face, (p - 0.2 - i * 0.07) / 0.6, t, i)
         for i, (x, y) in enumerate(spots):
@@ -351,6 +364,7 @@ def scene_hit(pic, c, p, t, style):
     elif style == "shock":                                         # 우레 같은 소리에 말이 솟구치고 기병이 나동그라진다
         if p < 0.4:
             pygame.draw.circle(pic, (255, 250, 220), (0, 120), int(p / 0.4 * 420), 6)
+        foot_troops(pic, target, p, t, 330)
         for i, (x, y) in sorted(enumerate(cav_spots(215)), key=lambda it: it[1][1]):
             cavalry(pic, target, x, y, foe_face, (p - 0.12 - i * 0.06) / 0.6, t, i)
             if p > 0.3:
@@ -359,7 +373,7 @@ def scene_hit(pic, c, p, t, style):
                     pygame.draw.circle(pic, (255, 230, 90), (int(x + math.cos(ang) * 14), int(y - 70 + math.sin(ang) * 4)), 3)
     elif style == "mist":
         base = ranks(292, foe_face)
-        soldiers(pic, target, "spear", [(x + math.sin(t * 3 + i) * 6, y, 0) for i, (x, y) in enumerate(base)], foe_face, t * 0.5)
+        soldiers(pic, target, "mixed", [(x + math.sin(t * 3 + i) * 6, y, 0) for i, (x, y) in enumerate(base)], foe_face, t * 0.5)
         veil = pygame.Surface(PIC.size, pygame.SRCALPHA)
         veil.fill((60, 70, 70, 100))
         pic.blit(veil, (0, 0))
@@ -367,7 +381,7 @@ def scene_hit(pic, c, p, t, style):
             text(pic, "?", (x, y - 62 + math.sin(t * 3 + i) * 3), (240, 230, 200), 2, anchor="center")
     else:                                                          # flood: 물살에 휩쓸려 간다
         surge = ease(p / 0.6) * 46
-        soldiers(pic, target, "spear", [(x + surge * 1.5, y, 0) for x, y in ranks(292, foe_face)], foe_face, t)
+        soldiers(pic, target, "mixed", [(x + surge * 1.5, y, 0) for x, y in ranks(292, foe_face)], foe_face, t)
         for layer_i in range(3):
             y0 = GROUND - 22 + layer_i * 8 - int(ease(p) * 10)
             pts = [(0, PIC.h)] + [(x, y0 + math.sin(x * 0.06 + t * 6 + layer_i) * 5) for x in range(0, PIC.w + 1, 8)] + [(PIC.w, PIC.h)]
