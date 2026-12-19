@@ -269,7 +269,12 @@ class Base(Scene):
         self.armed = 0.0                    # '처음부터' 를 두 번 눌러야 지운다
         upcoming = app.campaign.next_war()
         self.year = C.base_year(self.faction, upcoming)
-        self.staff = C.staff_at(self.faction, self.year)
+        # 다음 전쟁에서 같이 싸울 동맹군(예: 황건적 토벌의 황보숭)도 함께 서 있다
+        mine = C.cast(upcoming, self.faction)[0] if upcoming else {}
+        friends = [(n, f) for f, names in mine.items() if f != self.faction for n in names][:4]
+        staff = C.staff_at(self.faction, self.year)[:8 - len(friends)]
+        self.staff = staff + [n for n, _ in friends]
+        self.owner = {n: self.faction for n in staff} | dict(friends)
         self.advisor = C.advisor_at(self.faction, self.year)
         if upcoming is None:
             greeting = "천하가 모두 주공의 것입니다! 지난 싸움은 회상에서 다시 할 수 있습니다."
@@ -366,7 +371,7 @@ class Base(Scene):
         for name, x, y in sorted(self.people(), key=lambda p: p[2]):
             shadow(surface, x, y, 17)
             bob = int((clock * 1.5 + x * 0.07) % 2)
-            stand(surface, big(name, faction, 2, 0, x > 340), x, y - bob)
+            stand(surface, big(name, self.owner.get(name, faction), 2, 0, x > 340), x, y - bob)
             text(surface, name, (x, y + 9), GOLD if name == C.LORD_NAMES[faction] else CREAM, anchor="center")
         pygame.draw.ellipse(surface, (96, 74, 56), (246, 300, 44, 12))
         flame(surface, 268, 304, clock, 1.3)
