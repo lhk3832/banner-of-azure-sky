@@ -1,4 +1,4 @@
-﻿"""전투 밖의 화면: 이야기, 군주 고르기, 기지, 전쟁 선택, 출진, 결과."""
+"""전투 밖의 화면: 이야기, 군주 고르기, 기지, 전쟁 선택, 출진, 결과."""
 
 import math
 import os
@@ -8,7 +8,7 @@ import pygame
 
 from . import art
 from . import config as C
-from .pixel import (CREAM, GOLD, H, INK, MUTED, RED, W, button, gradient, panel, scaled, shade, text, width, wrap)
+from .pixel import (CREAM, GOLD, H, INK, MUTED, RED, W, button, font, gradient, panel, scaled, shade, text, width, wrap)
 from .campaign import Campaign
 from .world import josa
 
@@ -813,6 +813,48 @@ class Title(Scene):
              "forest": ((60, 102, 66), (82, 114, 124), (44, 86, 72), 90),
              "steppe": ((156, 142, 90), (166, 152, 150), (142, 122, 92), 50)}
 
+    @staticmethod
+    def _logo():
+        """제목 글씨: 큰 글자를 또렷하게 그리고, 위는 밝고 아래는 짙은 금빛, 짙은 윤곽과 그림자를 둔다."""
+        words, scale, gap = "창천의 깃발", 6, 8
+        def glyph(ch):
+            raw = font().render(ch, False, (255, 255, 255))
+            mask = pygame.mask.from_surface(raw)                                    # 바탕은 투명, 글자 점만
+            flat = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
+            return pygame.transform.scale(flat, (flat.get_width() * scale, flat.get_height() * scale))
+
+        glyphs = [glyph(ch) for ch in words if ch != " "]
+        height = glyphs[0].get_height()
+        total = sum(g.get_width() for g in glyphs) + gap * (len(glyphs) - 1) + 22
+        pad, space = 8, 26
+        image = pygame.Surface((total + pad * 2, height + pad * 2), pygame.SRCALPHA)
+        x = pad
+        masks = []
+        for ch in words:
+            if ch == " ":
+                x += space
+                continue
+            g = glyphs.pop(0)
+            masks.append((g, x))
+            x += g.get_width() + gap
+        for g, gx in masks:                                          # 그림자와 윤곽
+            dark = g.copy()
+            dark.fill((40, 20, 18, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            shadow = g.copy()
+            shadow.fill((0, 0, 0, 120), special_flags=pygame.BLEND_RGBA_MULT)
+            image.blit(shadow, (gx + 4, pad + 6))
+            for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3), (-3, -3), (3, -3), (-3, 3), (3, 3)):
+                image.blit(dark, (gx + dx, pad + dy))
+        for g, gx in masks:                                          # 위에서 아래로 금빛이 짙어진다
+            fill = pygame.Surface(g.get_size(), pygame.SRCALPHA)
+            for row in range(g.get_height()):
+                k = row / max(1, g.get_height() - 1)
+                color = (int(255 - 25 * k), int(240 - 62 * k), int(176 - 96 * k), 255)
+                pygame.draw.line(fill, color, (0, row), (g.get_width(), row))
+            fill.blit(g, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            image.blit(fill, (gx, pad))
+        return image
+
     def _war(self):
         """지금 할 전쟁: 가장 최근에 한 저장칸의 다음 전쟁. 처음이면 첫 전쟁."""
         paths = [self.app.slot_path(i) for i in (1, 2, 3)]
@@ -886,7 +928,8 @@ class Title(Scene):
             return
         self.war = getattr(self, "war", None) or self._war()
         surface.blit(once(("title_art", self.war), lambda: self._art(self.war)), (0, 0))
-        text(surface, "창천의 깃발", (W // 2, 112), (250, 226, 150), 6, anchor="center")
+        logo = once("title_logo", Title._logo)
+        surface.blit(logo, logo.get_rect(center=(W // 2, 104)))
         war = C.WARS[self.war]
         text(surface, f"서기 {war['year']}년  {war['name']}", (W // 2, H - 17), (196, 210, 226), 2, anchor="center",
              outline=None)
