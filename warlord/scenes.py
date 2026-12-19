@@ -595,11 +595,11 @@ class WarSelect(Scene):
         text(surface, "적장", (x, box.y + 121), MUTED)
         slain = [] if self.REPLAY else record["slain"]
         mine, theirs = C.cast(self.pick, self.faction)
-        for i, name in enumerate(theirs[foe][:8]):
+        for i, name in enumerate([n for n in theirs[foe] if n not in slain][:8]):      # 이미 벤 적장은 나오지 않는다
             col, row = i % 4, i // 4
             px, py = x + col * 46, box.y + 138 + row * 38
             surface.blit(art.portrait(name, foe), (px + 6, py))
-            text(surface, name, (px + 19, py + 31), MUTED if name in slain else CREAM, anchor="center")
+            text(surface, name, (px + 19, py + 31), CREAM, anchor="center")
         text(surface, "아군 · 같이 싸우는 군" if len(mine) > 1 else "아군", (x, box.y + 217), MUTED)
         friends = [(n, self.faction) for n in C.lord_names(self.pick, self.faction)]
         friends += [(n, f) for f, names in mine.items() if f != self.faction for n in names]
