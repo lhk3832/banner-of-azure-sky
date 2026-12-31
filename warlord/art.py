@@ -190,11 +190,11 @@ LOOKS = {
     "양임": look("bushy", helm="crest", weapon="spear", horse=(78, 60, 48), wide=True, armor=(150, 86, 130)),
     "양앙": look("short", helm="band", weapon="spear", horse=(110, 84, 62), armor=(150, 86, 130)),
     "팽탈": look("short", helm="turban", weapon="spear", horse=(116, 90, 62), robe=(204, 156, 46)),
-    "부장 병": look("short", weapon="bow"),
-    "부장 정": look(weapon="spear"),
-    "부장 무": look("bushy", weapon="mace"),
-    "부장 갑": look("short"),
-    "부장 을": look(helm="silver", weapon="sword"),
+    "상관진": look("short", weapon="bow"),
+    "조광": look(weapon="spear"),
+    "풍호": look("bushy", weapon="mace"),
+    "진무": look("short"),
+    "마륭": look(helm="silver", weapon="sword"),
 }
 _cache = {}
 ERA = None                  # 지금 그리는 때(서기). 장수의 나이가 얼굴에 나타난다

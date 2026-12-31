@@ -79,8 +79,9 @@ def spec(name):
 
 
 # 이름 없는 부장: 편성이 모자랄 때 메운다
-DEPUTIES = [("부장 갑", 82, 72, "spear"), ("부장 을", 82, 72, "cav"), ("부장 병", 80, 70, "bow"),
-            ("부장 정", 80, 70, "spear"), ("부장 무", 80, 70, "cav")]
+DEPUTIES = [("진무", 82, 72, "spear"), ("마륭", 82, 72, "cav"), ("상관진", 80, 70, "bow"),
+            ("조광", 80, 70, "spear"), ("풍호", 80, 70, "cav")]
+DEPUTY_NAMES = frozenset(d[0] for d in DEPUTIES)     # 이름은 있지만 전해지지 않는 부장들 (벤 적장 기록에는 올리지 않는다)
 MIN_DEFENDERS = 3           # 적 편성이 이보다 적으면 부장이 메운다
 MIN_OWN = 3                 # 아군도 마찬가지
 # 기지에 서 있는 군주별 대표 장수 (전투 편성과는 별개)
@@ -325,7 +326,7 @@ WEAPON_OF = {                                # 장수의 병기 (art.LOOKS 와 �
     "양홍": "bow", "유표": "sword", "채모": "bow", "장윤": "spear", "유장": "sword", "장임": "bow", "냉포": "spear", "등현": "spear",
     "오의": "sword", "오란": "spear", "뇌동": "halberd", "마등": "halberd", "한수": "spear", "성의": "bow", "양추": "spear",
     "마완": "sword", "공손찬": "spear", "엄강": "spear", "전해": "bow", "장로": "staff", "양임": "spear", "양앙": "spear",
-    "팽탈": "spear", "부장 병": "bow", "부장 정": "spear", "부장 무": "mace", "부장 갑": "spear", "부장 을": "sword",
+    "팽탈": "spear", "상관진": "bow", "조광": "spear", "풍호": "mace", "진무": "spear", "마륭": "sword",
 }
 DEFAULT_WEAPON = {"spear": "spear", "cav": "sword", "bow": "bow"}
 # 일대일 승부의 병기. 공격 + 방어 = 10 (공격이 높으면 주고받는 피해가 함께 커지고, 방어가 높으면 함께 줄어든다).

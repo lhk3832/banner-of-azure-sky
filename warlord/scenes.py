@@ -288,6 +288,8 @@ GENERAL_LINES = {
     "위연": "샛길로 치면 단숨입니다.", "관평": "아버님 곁에서 배우겠습니다.", "주창": "장군의 청룡도는 제가 듭니다.",
     "조인": "성을 지키는 일이라면 맡기시오.", "악진": "몸은 작아도 선봉은 내 차지요.", "우금": "군령은 엄해야 합니다.",
     "정보": "삼대를 모신 늙은 창이 여기 있소.", "한당": "활과 배라면 자신 있소.", "능통": "이번엔 지지 않겠습니다.",
+    "이전": "붓을 든 손이지만 칼도 쓸 줄 압니다.", "전위": "내 쌍극이 주공을 지킬 것이오.", "미방": "군량과 수레는 제가 맡겠습니다.",
+    "진무": "말석이나마 주공을 모시게 되어 영광입니다.",
 }
 
 
@@ -296,7 +298,22 @@ ALLY_LINES = {
     "공손찬": "{자}, 우리 기병이 든든히 받쳐 주겠소. 함께 칩시다.", "황보숭": "{자}의 의병이 큰 힘이 되겠소. 호흡을 맞춥시다.",
     "주준": "{자}, 서로 등을 맡기고 싸웁시다.", "노식": "{자}, 이번 싸움에서 공을 세워 보게.",
     "동탁": "{자}, 같은 편이니 나를 믿으시오.", "여포": "{자}, 앞은 내가 맡겠소.",
+    "하후돈": "{자}, 선봉은 이 하후돈에게 맡기시오.", "하후연": "{자}, 내 말이 가장 빠르니 먼저 달려가겠소.",
+    "허저": "{자}, 등 뒤는 이 허저가 지키겠소.", "조인": "{자}, 성을 막는 일이라면 믿고 맡기시오.",
+    "악진": "{자}, 선봉에 서겠소. 몸은 작아도 칼은 무겁소.", "우금": "{자}, 군령대로 움직이면 이길 것이오.",
+    "이전": "{자}, 글로 배운 병법을 이번엔 칼로 보이겠소.", "전위": "{자}, 이 쌍극을 보면 적이 먼저 물러설 것이오.",
+    "장료": "{자}, 적이 많을수록 공이 큰 법이오.", "서황": "{자}, 진을 단단히 짰으니 걱정 마시오.",
+    "조조": "{자}, 이 맹덕이 힘을 보태겠소.", "유비": "{자}, 이 현덕이 함께하겠소.",
 }
+
+
+def ally_line(name, mine):
+    """다른 나라 동맹군 장수의 말. 장수마다 다르게 한다."""
+    if name in ALLY_LINES:
+        return ALLY_LINES[name].format(자=mine)
+    if name in GENERAL_LINES:
+        return f"{mine}, {GENERAL_LINES[name]}"
+    return f"{mine}, 함께 싸웁시다. 서로 등을 맡깁시다."
 
 
 class Base(Scene):
@@ -305,6 +322,8 @@ class Base(Scene):
     SLOTS = pygame.Rect(W - 104, H - 34, 96, 24)
     MEMORY = pygame.Rect(W - 210, H - 34, 96, 24)
     SPOTS = [(40, 262), (108, 262), (176, 262), (464, 262), (532, 262), (600, 262), (74, 310), (566, 310)]
+    THRONE = (320, 191)                     # 군주가 앉는 성문 앞
+    DEPUTY_SPOT = (338, 296)
 
     def __init__(self, app):
         super().__init__(app)
@@ -332,7 +351,7 @@ class Base(Scene):
     def people(self):
         """(이름, 발 x, 발 y). 클릭해서 말을 걸 수 있는 사람들."""
         return [(name, *spot) for name, spot in zip(self.staff, self.SPOTS)] + [
-            (self.advisor, 372, 262), (C.LORD_NAMES[self.faction], 320, 268)]
+            (self.advisor, 372, 262), (C.DEPUTIES[0][0], *self.DEPUTY_SPOT), (C.LORD_NAMES[self.faction], *self.THRONE)]
 
     def restart_story(self):
         self.app.campaign.restart()
@@ -356,7 +375,7 @@ class Base(Scene):
                     line = GENERAL_LINES.get(name) or "주공의 명을 기다리고 있습니다."
                     if self.owner.get(name, self.faction) != self.faction:        # 다른 나라의 동맹군 장수는 신하가 아니다
                         mine = COURTESY.get(C.LORD_NAMES[self.faction], C.LORD_NAMES[self.faction])
-                        line = ALLY_LINES.get(name, "{자}, 함께 싸웁시다. 서로 등을 맡깁시다.").format(자=mine)
+                        line = ally_line(name, mine)
                     if name == self.advisor:
                         line = self.greeting
                     elif name == C.LORD_NAMES[self.faction]:
@@ -416,10 +435,18 @@ class Base(Scene):
                     surface.blit(image, (x0 + i * 15 + row * 6, 196 + row * 17 - (drill if i % 2 else 0)))
         record = self.app.campaign.records[faction]
         for name, x, y in sorted(self.people(), key=lambda p: p[2]):
+            if name == C.LORD_NAMES[faction]:                         # 군주는 성문 앞 의자에 앉아 있다
+                pygame.draw.rect(surface, (96, 40, 34), (x - 17, y - 36, 34, 40))              # 의자 등받이
+                pygame.draw.rect(surface, GOLD, (x - 17, y - 36, 34, 3))
+                stand(surface, big(name, faction, 2, 0, False), x, y - 6)
+                pygame.draw.rect(surface, (120, 52, 40), (x - 19, y - 8, 38, 12))              # 앉은 자리 (다리를 가린다)
+                pygame.draw.rect(surface, GOLD, (x - 19, y - 8, 38, 2))
+                text(surface, name, (x, y + 9), GOLD, anchor="center")
+                continue
             shadow(surface, x, y, 17)
             bob = int((clock * 1.5 + x * 0.07) % 2)
             stand(surface, big(name, self.owner.get(name, faction), 2, 0, x > 340), x, y - bob)
-            text(surface, name, (x, y + 9), GOLD if name == C.LORD_NAMES[faction] else CREAM, anchor="center")
+            text(surface, name, (x, y + 9), CREAM, anchor="center")
         pygame.draw.ellipse(surface, (96, 74, 56), (246, 300, 44, 12))
         flame(surface, 268, 304, clock, 1.3)
 
@@ -434,18 +461,20 @@ class Base(Scene):
             name, line, x, y, _ = self.speech
         else:
             name, line, x, y = self.advisor, self.greeting, 372, 192
-        self._bubble(surface, name, line, x, y)
+        self._bubble(surface, name, line, x, y, side=name == self.advisor)
         button(surface, self.GO, "작전 회의 (출전)", self.hover(self.GO))
         button(surface, self.STORY, "이야기 다시", self.hover(self.STORY), "wood")
         button(surface, self.MEMORY, "회 상", self.hover(self.MEMORY), "wood")
         button(surface, self.SLOTS, "저장칸", self.hover(self.SLOTS), "wood")
         self.dialog_draw(surface)
 
-    def _bubble(self, surface, name, line, x, y):
+    def _bubble(self, surface, name, line, x, y, side=False):
         lines = wrap(f"{name}: {line}", 190)
         w = max(width(part) for part in lines) + 16
         box = pygame.Rect(0, 0, w, 14 * len(lines) + 12)
         box.midbottom = (max(w // 2 + 4, min(W - w // 2 - 4, x)), y)
+        if side:                                   # 책사의 말풍선은 오른쪽으로 비켜 앉은 군주를 가리지 않는다
+            box.left = x - 14
         panel(surface, box, "paper")
         pygame.draw.polygon(surface, (226, 204, 160), [(x - 4, box.bottom - 2), (x + 4, box.bottom - 2), (x, box.bottom + 5)])
         for i, part in enumerate(lines):

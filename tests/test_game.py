@@ -319,7 +319,7 @@ class CampaignTest(unittest.TestCase):
             campaign = Campaign(path)
             self.assertIsNone(campaign.faction)
             campaign.faction = C.SHU
-            campaign.finish("hanzhong", False, ["조진", "부장 갑"])
+            campaign.finish("hanzhong", False, ["조진", "진무"])
             self.assertEqual(campaign.record, {"cleared": [], "slain": ["조진"]})
             for war_id in C.wars_for(C.SHU):
                 campaign.finish(war_id, True, [])
@@ -955,7 +955,7 @@ class DuelTest(unittest.TestCase):
         self.assertTrue(d["used"][0])
 
     def test_player_chooses_the_technique(self):
-        w, champ, chief = self.start_duel("부장 갑")
+        w, champ, chief = self.start_duel("진무")
         d = w.duel
         self.assertTrue(w._duel_waiting(d))
         before = d["sta"][0]
@@ -968,7 +968,7 @@ class DuelTest(unittest.TestCase):
         self.assertFalse(w.duel_choose(C.WEI, "strike"))
 
     def test_not_enough_stamina_blocks_heavy_and_guard_refills(self):
-        w, champ, chief = self.start_duel("부장 갑")
+        w, champ, chief = self.start_duel("진무")
         d = w.duel
         d["sta"][0] = 5.0
         self.assertNotIn("heavy", w._duel_costs(d, 0, champ))
@@ -977,7 +977,7 @@ class DuelTest(unittest.TestCase):
         self.assertGreater(d["sta"][0], 20)
 
     def test_skill_button_only_for_generals_with_a_skill_and_once(self):
-        w, champ, chief = self.start_duel("부장 갑")
+        w, champ, chief = self.start_duel("진무")
         self.assertNotIn("skill", w._duel_costs(w.duel, 0, champ))
         w2, champ2, chief2 = self.start_duel("관우")
         self.assertIn("skill", w2._duel_costs(w2.duel, 0, champ2))
@@ -1000,9 +1000,9 @@ class DuelTest(unittest.TestCase):
             self.assertTrue(3 <= wp["atk"] <= 7, key)
         w = World("yellow", C.SHU, seed=1)
         w.humans.add(C.SHU)
-        champ = next(a for a in w.alive_armies(C.SHU) if a.name == "부장 갑")
+        champ = next(a for a in w.alive_armies(C.SHU) if a.name == "진무")
         chief = next(a for a in w.alive_armies(w.foe) if a.chief)
-        chief.name = "부장 을"
+        chief.name = "마륭"
         for a in (champ, chief):
             a.power, a.lead, a.kind = 90, 90, "spear"
             a.troops = a.max_troops
@@ -1014,7 +1014,7 @@ class DuelTest(unittest.TestCase):
                 games = 0
                 for other in C.DUEL_WEAPONS:
                     for k in range(40):
-                        C.WEAPON_OF["부장 갑"], C.WEAPON_OF["부장 을"] = mine, other
+                        C.WEAPON_OF["진무"], C.WEAPON_OF["마륭"] = mine, other
                         d = dict(state="on", a=champ.id, foe=chief.id, t=0.0, hp=[w._duel_hp(champ), w._duel_hp(chief)], n=0,
                                  last=None, guard=[False, False], fx=[w._fx(), w._fx()], used=[False, False],
                                  sta=[100.0, 100.0], think=0.0, manual=False, beat=0, turn=k % 2)
@@ -1053,6 +1053,23 @@ class DuelTest(unittest.TestCase):
             d["last"].update(kind=kind, hit=hit, skill="청룡언월도의 위엄" if kind == "heavy" else None, burn=12, combo=kind == "strike")
             for since in (0.0, 0.3, 0.6, 1.2):
                 duel.draw(surface, d, "chibi", C.SHU, 1.0, since, False)
+
+
+class BaseScreenTest(unittest.TestCase):
+    def test_allied_generals_each_speak_their_own_line(self):
+        names = ["하후돈", "하후연", "허저", "조인", "악진", "우금", "이전", "전위", "장료", "서황"]
+        lines = {scenes.ally_line(n, "현덕") for n in names}
+        self.assertEqual(len(lines), len(names))
+
+    def test_deputies_have_names_and_one_stands_in_base(self):
+        self.assertTrue(all(not n.startswith("부장") for n in C.DEPUTY_NAMES))
+        self.assertEqual(len(C.DEPUTY_NAMES), len(C.DEPUTIES))
+        self.assertIn(C.DEPUTIES[0][0], scenes.GENERAL_LINES)
+
+    def test_lord_sits_at_the_castle_gate(self):
+        x, y = scenes.Base.THRONE
+        self.assertLess(y, 200)
+        self.assertEqual(x, 320)
 
 
 class CityRuleTest(unittest.TestCase):

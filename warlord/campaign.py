@@ -66,7 +66,7 @@ class Campaign:
         """한 판의 결과를 남긴다. 쓰러진 적장은 져도 돌아오지 않는다."""
         record = self.record
         for name in slain:
-            if name not in record["slain"] and not name.startswith("부장"):
+            if name not in record["slain"] and name not in C.DEPUTY_NAMES:
                 record["slain"].append(name)
         if won and war_id not in record["cleared"]:
             record["cleared"].append(war_id)
