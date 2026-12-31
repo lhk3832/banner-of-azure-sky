@@ -830,20 +830,24 @@ class DuelTest(unittest.TestCase):
         w.step()
         self.assertIsNotNone(w.duel)
 
-    def test_accepted_duel_decides_the_war_for_the_stronger_fighter(self):
+    def test_foe_chief_who_loses_dies_alone_and_the_war_goes_on(self):
         w, chief = self.make()
         w.step()
         champ = next(a for a in w.alive_armies(C.SHU) if a.faction == C.SHU)
         champ.power, champ.lead = 400, 400
+        others = [a for a in w.alive_armies(w.foe) if a is not chief]
+        self.assertTrue(others)
         w.duel_answer(C.SHU, champ.id)
         w.duel["manual"] = False
         self.assertEqual(w.duel["state"], "on")
         for _ in range(int((C.DUEL_ROUNDS * C.DUEL_BEAT + 5) * C.TICK_RATE)):
             w.step()
-            if w.winner is not None:
+            if w.duel is None:
                 break
-        self.assertEqual(w.winner, C.SHU)
         self.assertFalse(chief.alive)
+        self.assertTrue(champ.alive)
+        self.assertIsNone(w.winner)                                   # 싸움은 이어진다
+        self.assertTrue(all(a.alive for a in others))                 # 다른 적장은 그대로 산다
 
     def test_losing_champion_falls_and_the_war_goes_on(self):
         w, chief = self.make()

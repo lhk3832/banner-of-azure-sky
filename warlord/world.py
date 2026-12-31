@@ -922,9 +922,7 @@ class World:
         self.duel = None
         self._hurt(loser, 10 ** 9, winner)
         self.events.append(["duel", "end", winner.name, loser.name])
-        self.announce(f"일대일 승부는 {josa(winner.name, '이', '가')} 이겼다!", winner.team)
-        if loser is chief:
-            self._win(self.faction, "일대일 승부에서 적 총대장을 쓰러뜨림")
+        self.announce(f"일대일 승부는 {josa(winner.name, '이', '가')} 이겼다!", winner.team)      # 진 장수만 쓰러지고 싸움은 이어진다
 
     def _step(self, dt):
         if self.winner is not None:

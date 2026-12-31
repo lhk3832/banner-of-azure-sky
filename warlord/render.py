@@ -784,7 +784,7 @@ class Renderer:
         self.blocks.append(box)
         text(surface, f"적장 {d['name']}이(가) 일대일 승부를 청해 왔습니다!", (box.centerx, box.y + 12), GOLD, anchor="center")
         text(surface, "나설 장수를 고르십시오. 공격은 무력, 방어는 통솔에 따릅니다.", (box.centerx, box.y + 30), CREAM, anchor="center")
-        text(surface, "이기면 적 총대장이 쓰러져 싸움이 끝납니다.", (box.centerx, box.y + 42), CREAM, anchor="center")
+        text(surface, "진 쪽의 장수만 쓰러지고, 싸움은 이어집니다.", (box.centerx, box.y + 42), CREAM, anchor="center")
         mouse = ui.get("mouse", (-1, -1))
         for i, a in enumerate(mine):
             rect = pygame.Rect(box.x + 10 + (i % 2) * 182, box.y + 60 + (i // 2) * 28, 178, 24)
