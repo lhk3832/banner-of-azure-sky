@@ -1,4 +1,4 @@
-"""게임 규칙 수치. 서버와 클라이언트가 함께 쓴다. (docs/게임설정.md 와 함께 고친다)"""
+﻿"""게임 규칙 수치. 서버와 클라이언트가 함께 쓴다. (docs/게임설정.md 와 함께 고친다)"""
 
 PORT = 5577
 TICK_RATE = 10
@@ -328,19 +328,25 @@ WEAPON_OF = {                                # 장수의 병기 (art.LOOKS 와 �
     "팽탈": "spear", "부장 병": "bow", "부장 정": "spear", "부장 무": "mace", "부장 갑": "spear", "부장 을": "sword",
 }
 DEFAULT_WEAPON = {"spear": "spear", "cav": "sword", "bow": "bow"}
-# 일대일 승부에서 병기가 가르는 것: 이름, 명중 보정, 방어 무시 비율, 일격이 터질 확률 보정, 일격 배율, 연타(두 번째 일격) 확률, 방어 자세 확률 보정
+# 일대일 승부의 병기. 공격 + 방어 = 10 (공격이 높으면 주고받는 피해가 함께 커지고, 방어가 높으면 함께 줄어든다).
+# 그 위에 병기마다 하나씩 다른 특징이 붙는다: 명중 보정(hit), 방어 무시(pierce), 일격 배율(mult), 일격 명중 감소(pen),
+# 일격 기력 절약(heavy_cost), 연타 확률(combo), 방어 자세의 회복량(guard_heal), 기력 회복(regen), 필살기 기력 절약(skill_cost),
+# 필살기 효과가 더 오래 가는 횟수(skill_len), 맞힐 때 체력 회복(drain)
+_W = dict(hit=0.0, pierce=0.0, mult=1.8, pen=0.2, heavy_cost=0, combo=0.0, guard_heal=6.0, regen=0, skill_cost=0,
+          skill_len=0, drain=0.0)
 DUEL_WEAPONS = {
-    "guandao": dict(name="언월도", hit=0.0, pierce=0.0, heavy=0.06, mult=2.1, combo=0.0, guard=0.0),
-    "serpent": dict(name="장팔사모", hit=0.02, pierce=0.25, heavy=0.0, mult=1.8, combo=0.0, guard=0.0),
-    "halberd": dict(name="방천화극", hit=0.08, pierce=0.0, heavy=0.0, mult=1.8, combo=0.22, guard=0.0),
-    "mace": dict(name="철퇴", hit=-0.03, pierce=0.0, heavy=0.12, mult=2.0, combo=0.0, guard=0.0),
-    "axe": dict(name="도끼", hit=-0.03, pierce=0.0, heavy=0.12, mult=2.0, combo=0.0, guard=0.0),
-    "spear": dict(name="창", hit=0.03, pierce=0.15, heavy=0.0, mult=1.8, combo=0.0, guard=0.0),
-    "sword": dict(name="검", hit=0.05, pierce=0.0, heavy=0.0, mult=1.8, combo=0.0, guard=0.08),
-    "bow": dict(name="활", hit=0.12, pierce=0.0, heavy=0.0, mult=1.6, combo=0.0, guard=0.0),
-    "fan": dict(name="깃털부채", hit=0.0, pierce=0.40, heavy=0.0, mult=1.6, combo=0.0, guard=0.05),
-    "staff": dict(name="지팡이", hit=0.0, pierce=0.30, heavy=0.0, mult=1.6, combo=0.0, guard=0.05),
+    "mace": dict(_W, name="철퇴", atk=6, hit=0.02, heavy_cost=16, mult=2.0, note="일격이 싸고 더 강하다"),
+    "axe": dict(_W, name="도끼", atk=6, pen=0.1, note="일격이 덜 빗나간다"),
+    "guandao": dict(_W, name="언월도", atk=6, mult=2.2, note="일격이 훨씬 강하다"),
+    "halberd": dict(_W, name="방천화극", atk=6, combo=0.14, note="맞히면 14%로 연타한다"),
+    "serpent": dict(_W, name="장팔사모", atk=5, pierce=0.16, note="상대 방어를 16% 무시한다"),
+    "spear": dict(_W, name="창", atk=5, pierce=0.08, hit=0.02, note="방어 8% 무시, 명중 +2%"),
+    "sword": dict(_W, name="검", atk=5, hit=0.03, guard_heal=8.0, note="명중 +3%, 방어 자세의 회복이 크다"),
+    "bow": dict(_W, name="활", atk=4, hit=0.05, regen=2, note="명중 +5%, 기력이 빨리 찬다"),
+    "fan": dict(_W, name="깃털부채", atk=4, hit=0.02, pierce=0.08, skill_cost=15, skill_len=1, note="방어 8% 무시, 필살기가 싸고 오래 간다"),
+    "staff": dict(_W, name="지팡이", atk=4, drain=5.0, regen=2, note="맞히면 체력을 되찾는다"),
 }
+DUEL_STA = dict(max=100.0, regen=8.0, strike=6.0, heavy=24.0, skill=35.0, guard=20.0)   # 기력: 쓸수록 줄고 방어 자세로 채운다
 
 
 SKILLS = {
@@ -710,7 +716,8 @@ HQ_FIRE = 80.0             # 본진이 공격자에게 주는 초당 피해 (공
 DUEL_FIRST = 60.0          # 싸움이 시작되고 이 시각이 지나야 적 총대장이 승부를 청할 수 있다
 DUEL_GAP = 150.0           # 한 번 청한 뒤 다시 청하기까지 (초)
 DUEL_RATIO = 0.8           # 적의 전력이 아군의 이 비율보다 낮으면 불리하다고 보고 승부를 청한다
-DUEL_LIMIT = 60.0          # 일대일 승부의 제한 시간(초). 넘으면 남은 체력 비율이 낮은 쪽이 쓰러진다
+DUEL_ROUNDS = 40           # 일대일 승부의 최대 동작 수(두 장수 합). 넘으면 남은 체력 비율이 낮은 쪽이 쓰러진다
+DUEL_THINK = 15.0          # 아군이 기술을 고르는 데 주는 시간(초). 넘으면 장수가 알아서 움직인다
 DUEL_BEAT = 1.0            # 일대일 승부에서 한 번 겨루는 데 걸리는 시간 (두 장수가 번갈아 움직인다)
 WALL_DEF = 0.65             # 성 안의 부대가 받는 피해 배율
 

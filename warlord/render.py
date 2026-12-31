@@ -291,7 +291,8 @@ class Renderer:
             elif not last:
                 self._duel_n, self._duel_t0 = None, clock
             self.blocks, self.buttons = [], {}
-            duel_scene.draw(surface, duel, state["war"], me, clock, clock - self._duel_t0, me == C.WEI)
+            self.buttons = duel_scene.draw(surface, duel, state["war"], me, clock, clock - self._duel_t0, me == C.WEI,
+                                           ui.get("mouse", (-1, -1)))
             return
         self._duel_n = None
         cx, cy = int(self.cam[0]), int(self.cam[1])

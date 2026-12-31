@@ -160,6 +160,10 @@ class Battle(scenes.Scene):
 
     def act(self, name):
         state = self.view.state
+        if name.startswith("dact_"):
+            if state and state.get("duel") and state["duel"]["state"] == "on":
+                self.conn.send({"t": "duel_act", "k": name[5:]})
+            return
         if name.startswith("duel_"):
             if state and state.get("duel") and state["duel"]["state"] == "offer":
                 self.conn.send({"t": "duel", "a": int(name[5:])})
@@ -239,6 +243,12 @@ class Battle(scenes.Scene):
         code = e.scancode
         self.held.add(code)
         state = self.view.state
+        duel = state.get("duel") if state else None
+        if duel and duel["state"] == "on":                       # 일대일 승부 중: 숫자 키로 기술을 고른다
+            keys = {pygame.KSCAN_1: "strike", pygame.KSCAN_2: "heavy", pygame.KSCAN_3: "guard", pygame.KSCAN_4: "skill"}
+            if code in keys and duel["wait"]:
+                self.act("dact_" + keys[code])
+            return
         if e.key in ENTER:
             self.chat = ""
             self.held.clear()

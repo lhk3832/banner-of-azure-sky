@@ -693,8 +693,9 @@ class World:
         for a in (champ, chief):
             a.path, a.order, a.help, a.auto, a.fighting = [], None, None, False, None
         hp = [self._duel_hp(champ), self._duel_hp(chief)]
-        d.update(state="on", a=champ.id, t=0.0, hp=hp, max=list(hp), beat=0.6, turn=0, n=0, last=None,
-                 guard=[False, False], fx=[self._fx(), self._fx()], used=[False, False])
+        d.update(state="on", a=champ.id, t=0.0, hp=hp, max=list(hp), beat=0.0, turn=0, n=0, last=None,
+                 guard=[False, False], fx=[self._fx(), self._fx()], used=[False, False],
+                 sta=[C.DUEL_STA["max"]] * 2, think=0.0, manual=True)
         self.events.append(["duel", "start", chief.name, champ.name])
         self.announce(f"{josa(champ.name, '이', '가')} {josa(chief.name, '과', '와')} 일대일 승부에 나선다!", self.faction)
 
@@ -712,6 +713,11 @@ class World:
         return {"rage": 0, "mult": 1.0, "skip": 0, "burn": 0, "burn_dmg": 0.0, "weak": 0, "weak_mult": 1.0, "slow": 0,
                 "shield": 0, "shield_mult": 1.0}
 
+    @staticmethod
+    def _wfactor(a):
+        """병기의 공격 수치에 따라 주고받는 피해가 함께 커지거나 줄어든다 (공격 + 방어 = 10)."""
+        return 0.5 + C.DUEL_WEAPONS[World.weapon_of(a)]["atk"] / 10.0
+
     def _duel_skill(self, d, who, me, foe):
         """필살기: 싸움마다 한 번, 승부 중에도 장수마다 다른 재주가 나온다. 쓴 재주의 이름을 돌려준다."""
         skill = C.SKILLS.get(me.name)
@@ -720,36 +726,63 @@ class World:
         kind, mine, theirs = skill["kind"], d["fx"][who], d["fx"][1 - who]
         power = skill.get("power", 1.3)
         top = d["max"][who]
+        extra = C.DUEL_WEAPONS[self.weapon_of(me)]["skill_len"]
         if kind in ("rage", "inspire"):                              # 몇 번 동안 일격의 위력이 오른다
-            mine["rage"], mine["mult"] = 5, max(1.2, power if power < 5 else 1.3)
+            mine["rage"], mine["mult"] = 5 + extra, max(1.2, power if power < 5 else 1.3)
         elif kind in ("roar", "stun"):                               # 기합에 적이 얼어붙어 두 번 움직이지 못한다
-            theirs["skip"] = 2
+            theirs["skip"] = 2 + extra
         elif kind == "guard":                                        # 포위를 뚫는다: 받는 피해가 줄고 숨을 돌린다
-            mine["shield"], mine["shield_mult"] = 5, max(0.3, 1.0 - power)
+            mine["shield"], mine["shield_mult"] = 5 + extra, max(0.3, 1.0 - power)
             d["hp"][who] = min(top, d["hp"][who] + top * 0.08)
         elif kind in ("fire", "flood"):                              # 불길이나 물살이 몇 번에 걸쳐 피해를 준다
-            theirs["burn"], theirs["burn_dmg"] = 5, power * 0.1
+            theirs["burn"], theirs["burn_dmg"] = 5 + extra, power * 0.1
         elif kind in ("fog", "weaken"):                              # 적의 공격이 약해진다
-            theirs["weak"], theirs["weak_mult"] = 5, 1.0 - (1.0 - min(power, 1.0)) * 0.7
+            theirs["weak"], theirs["weak_mult"] = 5 + extra, 1.0 - (1.0 - min(power, 1.0)) * 0.7
         elif kind == "slow":                                         # 적의 움직임이 둔해져 자주 빗나간다
-            theirs["slow"] = 5
+            theirs["slow"] = 5 + extra
         elif kind in ("heal", "supply", "reinforce"):
             d["hp"][who] = min(top, d["hp"][who] + top * (0.25 if kind == "heal" else 0.15))
         else:
-            mine["rage"], mine["mult"] = 4, 1.3
+            mine["rage"], mine["mult"] = 4 + extra, 1.3
         d["used"][who] = True
         return skill["title"]
 
-    def _duel_act(self, d, champ, chief):
-        """한 번 겨룬다: 무력(공격)·통솔(방어)에 병기와 필살기가 더해져 결과를 가른다."""
+    def _duel_costs(self, d, who, me):
+        """이번에 고를 수 있는 기술과 드는 기력."""
+        wp = C.DUEL_WEAPONS[self.weapon_of(me)]
+        sta = C.DUEL_STA
+        costs = {"strike": sta["strike"], "heavy": max(8.0, sta["heavy"] - wp["heavy_cost"]), "guard": 0.0}
+        if C.SKILLS.get(me.name) and not d["used"][who]:
+            costs["skill"] = max(10.0, sta["skill"] - wp["skill_cost"])
+        return {k: v for k, v in costs.items() if k == "guard" or d["sta"][who] >= v}
+
+    def _duel_ai(self, d, who, me):
+        """고르는 사람이 없을 때의 선택 (적 총대장과, 시간이 지난 아군)."""
+        ok = self._duel_costs(d, who, me)
+        weights = {"strike": 55, "heavy": 20, "guard": 25}
+        if d["sta"][who] < 30:
+            weights["guard"] = 70
+        if "skill" in ok and d["n"] >= 2:
+            weights["skill"] = 45
+        if d["hp"][who] < d["max"][who] * 0.3:
+            weights["guard"] += 15
+        keys = [k for k in weights if k in ok]
+        return random.choices(keys, [weights[k] for k in keys])[0]
+
+    def _duel_act(self, d, champ, chief, choice=None):
+        """한 번 겨룬다: 무력(공격)·통솔(방어)에 병기와 필살기, 고른 기술이 더해져 결과를 가른다."""
         who = d["turn"]
         d["turn"] = 1 - who
+        d["think"] = 0.0
         me, foe = (champ, chief) if who == 0 else (chief, champ)
         mine, theirs = d["fx"][who], d["fx"][1 - who]
         d["n"] += 1
         last = {"n": d["n"], "who": who, "kind": "strike", "hit": False, "dmg": 0, "skill": None, "combo": False,
                 "burn": 0, "heal": 0}
         d["last"] = last
+        wp = C.DUEL_WEAPONS[self.weapon_of(me)]
+        sta = C.DUEL_STA
+        d["sta"][who] = min(sta["max"], d["sta"][who] + sta["regen"] + wp["regen"])
         if mine["burn"] > 0:                                         # 타오르는 불길과 물살
             mine["burn"] -= 1
             burn = mine["burn_dmg"]
@@ -762,21 +795,24 @@ class World:
             mine["skip"] -= 1
             last["kind"] = "stunned"
             return
-        if not d["used"][who] and (d["n"] >= 5 or random.random() < 0.3) and (d["n"] >= 3):
+        costs = self._duel_costs(d, who, me)
+        if choice not in costs:
+            choice = self._duel_ai(d, who, me)
+        if choice == "skill":
+            d["sta"][who] -= costs["skill"]
             last["skill"] = self._duel_skill(d, who, me, foe)
-        wp = C.DUEL_WEAPONS[self.weapon_of(me)]
-        roll = random.random()
-        guard_p = 0.15 + wp["guard"]
-        heavy_p = 0.20 + wp["heavy"]
-        if roll < guard_p:                                           # 방어 자세: 다음에 맞을 피해가 절반
+            choice = "strike"                                        # 재주를 펼친 뒤 곧바로 공격한다
+        else:
+            d["sta"][who] -= costs.get(choice, 0.0)
+        if choice == "guard":                                        # 방어 자세: 다음에 맞을 피해가 절반, 기력이 찬다
             d["guard"][who] = True
-            heal = 6.0
-            d["hp"][who] = min(d["max"][who], d["hp"][who] + heal)
+            d["hp"][who] = min(d["max"][who], d["hp"][who] + wp["guard_heal"])
+            d["sta"][who] = min(sta["max"], d["sta"][who] + sta["guard"])
             last["kind"] = "guard"
             return
-        heavy = roll > 1.0 - heavy_p
+        heavy = choice == "heavy"
         hit_chance = (0.78 - max(0.0, foe.lead - 80) / 250 + (me.power - 90) / 300 + wp["hit"]
-                      - (0.2 if heavy else 0.0) - (0.2 if mine["slow"] > 0 else 0.0))
+                      - (wp["pen"] if heavy else 0.0) - (0.2 if mine["slow"] > 0 else 0.0))
         if mine["slow"] > 0:
             mine["slow"] -= 1
         last["kind"] = "heavy" if heavy else "strike"
@@ -788,6 +824,7 @@ class World:
             return
         bonus = C.COUNTER_BONUS if C.COUNTER[me.kind] == foe.kind else 1.0
         base = me.power * 0.9 * random.uniform(0.85, 1.15) * bonus * (wp["mult"] if heavy else 1.0)
+        base *= self._wfactor(me) * self._wfactor(foe)               # 병기의 공격·방어 (합이 같아 서로 상쇄된다)
         if mine["rage"] > 0:
             base *= mine["mult"]
             mine["rage"] -= 1
@@ -807,8 +844,21 @@ class World:
         d["guard"][1 - who] = False
         d["hp"][1 - who] = max(0.0, d["hp"][1 - who] - dmg)
         last["hit"], last["dmg"] = True, int(dmg)
-        if self.weapon_of(me) == "staff":
-            d["hp"][who] = min(d["max"][who], d["hp"][who] + 4.0)
+        if wp["drain"]:
+            d["hp"][who] = min(d["max"][who], d["hp"][who] + wp["drain"])
+
+    def duel_choose(self, faction, kind):
+        """승부 중 아군 장수의 차례에 기술을 고른다: strike, heavy, guard, skill."""
+        d = self.duel
+        if not d or d["state"] != "on" or faction != self.faction or d["turn"] != 0 or not d["manual"] or d["beat"] > 0:
+            return False
+        champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
+        if kind not in self._duel_costs(d, 0, champ):
+            return False
+        self._duel_act(d, champ, chief, kind)
+        d["beat"] = C.DUEL_BEAT
+        self._duel_check()
+        return True
 
     @staticmethod
     def _duel_marks(fx):
@@ -818,17 +868,34 @@ class World:
                 words.append(word)
         return words
 
+    def _duel_waiting(self, d):
+        """아군 장수가 기술을 고르기를 기다리는 중인가."""
+        return d["manual"] and d["turn"] == 0 and d["beat"] <= 0 and min(d["hp"]) > 0
+
     def _duel_step(self, dt):
         """승부 중에는 두 사람만 겨루고 나머지는 멈춰서 지켜본다. 시간도 흐르지 않는다."""
         d = self.duel
         champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
         d["t"] += dt
-        d["beat"] -= dt
+        if d["beat"] > 0:
+            d["beat"] -= dt
         if d["beat"] <= 0 and min(d["hp"]) > 0:
-            d["beat"] += C.DUEL_BEAT
-            self._duel_act(d, champ, chief)
-        over = d["t"] >= C.DUEL_LIMIT
-        if min(d["hp"]) > 0 and not over:
+            if self._duel_waiting(d):
+                d["think"] += dt
+                if d["think"] >= C.DUEL_THINK:                       # 오래 고르지 않으면 장수가 알아서 움직인다
+                    self._duel_act(d, champ, chief)
+                    d["beat"] = C.DUEL_BEAT
+            else:
+                self._duel_act(d, champ, chief)
+                d["beat"] = C.DUEL_BEAT
+        self._duel_check()
+
+    def _duel_check(self):
+        d = self.duel
+        if not d or d["state"] != "on":
+            return
+        champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
+        if min(d["hp"]) > 0 and d["n"] < C.DUEL_ROUNDS:
             return
         if min(d["hp"]) <= 0:
             lost = 0 if d["hp"][0] <= 0 else 1
@@ -926,7 +993,7 @@ class World:
         if not d:
             return None
         view = {"state": d["state"], "foe": d["foe"], "name": self.armies[d["foe"]].name, "a": d["a"],
-                "left": int(max(0, C.DUEL_LIMIT - d["t"]))}
+                "left": max(0, (C.DUEL_ROUNDS - d.get("n", 0)) // 2)}
         if d["state"] == "on":
             champ, chief = self.armies[d["a"]], self.armies[d["foe"]]
             view.update(hp=[int(h) for h in d["hp"]], max=[int(h) for h in d["max"]], last=d["last"],
@@ -935,7 +1002,11 @@ class World:
                         wp=[self.weapon_of(champ), self.weapon_of(chief)],
                         sk=[(C.SKILLS.get(a.name) or {}).get("title") for a in (champ, chief)],
                         sc=[(C.SKILLS.get(a.name) or {}).get("kind") for a in (champ, chief)], used=list(d["used"]),
-                        st=[self._duel_marks(f) for f in d["fx"]])
+                        st=[self._duel_marks(f) for f in d["fx"]], sta=[int(v) for v in d["sta"]],
+                        wait=self._duel_waiting(d), think=int(max(0, C.DUEL_THINK - d["think"])),
+                        opts={k: int(v) for k, v in self._duel_costs(d, 0, champ).items()},
+                        have=bool(C.SKILLS.get(champ.name)) and not d["used"][0],
+                        wa=[C.DUEL_WEAPONS[self.weapon_of(a)]["atk"] for a in (champ, chief)])
         return view
 
     def spectating(self, faction):

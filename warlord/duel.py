@@ -11,7 +11,7 @@ import pygame
 from . import art
 from . import cinema
 from . import config as C
-from .pixel import CREAM, GOLD, H, INK, MUTED, W, gradient, panel, shade, text
+from .pixel import CREAM, GOLD, H, INK, MUTED, W, button, gradient, panel, shade, text
 
 GY = 282                                          # 두 장수가 선 발밑 높이
 LEFT_X, RIGHT_X = 215, 425
@@ -316,8 +316,25 @@ def _bar(surface, rect, ratio, color, back=(40, 24, 24)):
     pygame.draw.rect(surface, shade(color, 1.4), (fill.x, fill.y, fill.w, 2))
 
 
-def draw(surface, d, war_id, me, t, since, mirror_ships):
-    """d: 서버가 보낸 duel 상태, t: 흐른 시각, since: 마지막 동작 뒤로 흐른 시간."""
+ORDER = ("strike", "heavy", "guard", "skill")
+
+
+def choices(d):
+    """고를 수 있는 기술 단추의 이름·글자·설명. d: 서버가 보낸 승부 상태."""
+    wp = C.DUEL_WEAPONS[d["wp"][0]]
+    opts = d["opts"]
+    skill = d["sk"][0]
+    rows = [("strike", f"공격 {int(C.DUEL_STA['strike'])}", "공격: 기본 공격. 기력이 조금 든다."),
+            ("heavy", f"일격 {opts.get('heavy', int(max(8, C.DUEL_STA['heavy'] - wp['heavy_cost'])))}",
+             f"일격: 위력 ×{wp['mult']}, 대신 {int(wp['pen'] * 100)}%p 더 빗나간다. 기력이 많이 든다."),
+            ("guard", f"방어 +{int(C.DUEL_STA['guard'])}", "방어: 다음에 맞는 피해가 절반. 체력과 기력이 찬다."),
+            ("skill", f"필살기 {opts['skill']}" if "skill" in opts else "필살기",
+             f"필살기 「{skill}」: 한 번만 쓴다. 기력이 든다." if d["have"] else "필살기: 없거나 이미 썼다.")]
+    return rows
+
+
+def draw(surface, d, war_id, me, t, since, mirror_ships, mouse=(-1, -1)):
+    """d: 서버가 보낸 duel 상태, t: 흐른 시각, since: 마지막 동작 뒤로 흐른 시간. 기술 단추의 자리를 돌려준다."""
     surface.blit(stage(war_id, mirror_ships), (0, 0))
     last = d.get("last")
     names, faction = d["nm"], d["fc"]
@@ -395,10 +412,10 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
         tone = cinema.AURA[cinema.style_of(d["sc"][last["who"]] or "rage")]
         bar = pygame.Surface((W, 28), pygame.SRCALPHA)
         bar.fill((10, 8, 18, 170))
-        surface.blit(bar, (0, 68))
-        pygame.draw.line(surface, tone, (0, 68), (W, 68), 2)
-        pygame.draw.line(surface, tone, (0, 95), (W, 95), 2)
-        text(surface, f"필살기  {last['skill']}", (W // 2, 82), shade(tone, 1.25), 2, anchor="center")
+        surface.blit(bar, (0, 80))
+        pygame.draw.line(surface, tone, (0, 80), (W, 80), 2)
+        pygame.draw.line(surface, tone, (0, 107), (W, 107), 2)
+        text(surface, f"필살기  {last['skill']}", (W // 2, 94), shade(tone, 1.25), 2, anchor="center")
     if last and since < 0.9 and last["kind"] in ("stunned", "burned"):
         x = (LEFT_X if last["who"] == 0 else RIGHT_X)
         text(surface, "기절!" if last["kind"] == "stunned" else "쓰러진다…", (x, GY - 140 - int(p * 16)), (255, 236, 120), 2, anchor="center")
@@ -427,7 +444,7 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
     # 위쪽: 이름, 능력, 체력
     for who in (0, 1):
         x0 = 14 if who == 0 else W - 14 - 262
-        box = pygame.Rect(x0, 8, 262, 58)
+        box = pygame.Rect(x0, 8, 262, 66)
         panel(surface, box)
         col = shade(C.FACTION_COLORS[faction[who]], 1.7)
         text(surface, names[who], (box.x + 8, box.y + 5), col, 2)
@@ -435,21 +452,28 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
         ratio = d["hp"][who] / max(1, d["max"][who])
         bar = pygame.Rect(box.x + 8, box.y + 28, box.w - 16, 10)
         _bar(surface, bar, ratio, (110, 200, 110) if ratio > 0.5 else (230, 190, 70) if ratio > 0.25 else (226, 80, 70))
-        weapon = C.DUEL_WEAPONS[d["wp"][who]]["name"]
+        sta = pygame.Rect(box.x + 8, box.y + 41, box.w - 16, 5)                          # 기력
+        pygame.draw.rect(surface, (22, 26, 44), sta)
+        pygame.draw.rect(surface, (96, 160, 238), (sta.x, sta.y, int(sta.w * d["sta"][who] / C.DUEL_STA["max"]), sta.h))
+        weapon = C.DUEL_WEAPONS[d["wp"][who]]
+        atk = weapon["atk"]
         skill = d["sk"][who]
+        info = f"{weapon['name']} 공{atk} 방{10 - atk}"
         if skill:
             done = d["used"][who]
-            text(surface, f"{weapon} · {skill}" + (" (사용)" if done else ""), (box.x + 8, box.y + 43),
-                 MUTED if done else GOLD, anchor="topleft")
-        else:
-            text(surface, f"{weapon}", (box.x + 8, box.y + 43), MUTED, anchor="topleft")
+            info += f" · {skill}" + (" (사용)" if done else "")
+        text(surface, info, (box.x + 8, box.y + 50), MUTED if skill and d["used"][who] else GOLD if skill else CREAM,
+             anchor="topleft")
         for k, word in enumerate(d["st"][who]):
             tone = (255, 110, 100) if word in ("화염", "기절", "약화", "둔화") else (130, 210, 255)
-            text(surface, word, (box.right - 8 - k * 30, box.y + 43), tone, anchor="topright")
+            text(surface, word, (box.right - 8 - k * 30, box.y + 50), tone, anchor="topright")
     middle = pygame.Rect(W // 2 - 44, 8, 88, 46)
     panel(surface, middle, "red")
-    text(surface, "일대일", (middle.centerx, middle.y + 9), CREAM, 1, anchor="center")
-    text(surface, f"{d['left']}", (middle.centerx, middle.y + 30), GOLD, 2, anchor="center")
+    middle.h = 66
+    panel(surface, middle, "red")
+    text(surface, "일대일", (middle.centerx, middle.y + 12), CREAM, 1, anchor="center")
+    text(surface, f"{d['left']}", (middle.centerx, middle.y + 36), GOLD, 2, anchor="center")
+    text(surface, "합 남음", (middle.centerx, middle.y + 54), CREAM, 1, anchor="center")
 
     # 아래쪽: 지금 벌어진 일
     line = "두 장수가 서로를 노려본다."
@@ -476,6 +500,25 @@ def draw(surface, d, war_id, me, t, since, mirror_ships):
             line = f"{me_n}의 {weapon}이(가) 연이어 {foe_n}을(를) 몰아친다!"
         else:
             line = f"{me_n}의 {word}이(가) {foe_n}에게 적중했다."
+    rects = {}
+    if d.get("wait"):                                                        # 아군 차례: 기술을 고른다
+        rows = choices(d)
+        width = 98
+        x0 = (W - (width * 4 + 6 * 3)) // 2
+        for k, (key, label, hint) in enumerate(rows):
+            rect = pygame.Rect(x0 + k * (width + 6), H - 74, width, 28)
+            enabled = key in d["opts"]
+            over = rect.collidepoint(mouse)
+            style = {"strike": "wood", "heavy": "red", "guard": "green", "skill": "wood"}[key]
+            button(surface, rect, f"{k + 1} {label}", over and enabled, style, enabled=enabled)
+            if enabled:
+                rects[f"dact_{key}"] = rect
+            if over:
+                line = hint if enabled else hint + " (기력 부족)"
+        text(surface, f"고를 시간 {d['think']}초", (W // 2, H - 84), GOLD, 1, anchor="center")
+    elif d["hp"][0] > 0 and d["hp"][1] > 0 and not last:
+        line = "먼저 움직일 기술을 고르십시오."
     box = pygame.Rect(96, H - 36, W - 192, 26)
     panel(surface, box)
     text(surface, line, (box.centerx, box.centery), CREAM, 1, anchor="center")
+    return rects

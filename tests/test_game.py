@@ -816,8 +816,9 @@ class DuelTest(unittest.TestCase):
         champ = next(a for a in w.alive_armies(C.SHU) if a.faction == C.SHU)
         champ.power, champ.lead = 400, 400
         w.duel_answer(C.SHU, champ.id)
+        w.duel["manual"] = False
         self.assertEqual(w.duel["state"], "on")
-        for _ in range(int((C.DUEL_LIMIT + 5) * C.TICK_RATE)):
+        for _ in range(int((C.DUEL_ROUNDS * C.DUEL_BEAT + 5) * C.TICK_RATE)):
             w.step()
             if w.winner is not None:
                 break
@@ -831,7 +832,8 @@ class DuelTest(unittest.TestCase):
         champ.power, champ.lead = 10, 1
         chief.power, chief.lead = 400, 400
         w.duel_answer(C.SHU, champ.id)
-        for _ in range(int((C.DUEL_LIMIT + 5) * C.TICK_RATE)):
+        w.duel["manual"] = False
+        for _ in range(int((C.DUEL_ROUNDS * C.DUEL_BEAT + 5) * C.TICK_RATE)):
             w.step()
             if w.duel is None:
                 break
@@ -852,7 +854,8 @@ class DuelTest(unittest.TestCase):
             d["hp"] = [9999.0, 9999.0]
             d["guard"] = [False, False]
             d["turn"] = 0
-            w._duel_act(d, champ, chief)
+            d["sta"] = [100.0, 100.0]
+            w._duel_act(d, champ, chief, "strike")
             weak_def.append(9999.0 - d["hp"][1])
         chief.lead = 400
         strong_def = []
@@ -860,7 +863,8 @@ class DuelTest(unittest.TestCase):
             d["hp"] = [9999.0, 9999.0]
             d["guard"] = [False, False]
             d["turn"] = 0
-            w._duel_act(d, champ, chief)
+            d["sta"] = [100.0, 100.0]
+            w._duel_act(d, champ, chief, "strike")
             strong_def.append(9999.0 - d["hp"][1])
         self.assertGreater(sum(weak_def), sum(strong_def) * 1.5)
 
@@ -889,13 +893,15 @@ class DuelTest(unittest.TestCase):
         plain = []
         for _ in range(80):
             d["hp"], d["turn"], d["guard"] = [9999.0, 9999.0], 0, [False, False]
-            w._duel_act(d, champ, chief)
+            d["sta"] = [100.0, 100.0]
+            w._duel_act(d, champ, chief, "strike")
             plain.append(9999.0 - d["hp"][1])
         boosted = []
         for _ in range(80):
             d["hp"], d["turn"], d["guard"] = [9999.0, 9999.0], 0, [False, False]
             d["fx"][0]["rage"], d["fx"][0]["mult"] = 5, 1.6
-            w._duel_act(d, champ, chief)
+            d["sta"] = [100.0, 100.0]
+            w._duel_act(d, champ, chief, "strike")
             boosted.append(9999.0 - d["hp"][1])
         self.assertGreater(sum(boosted), sum(plain) * 1.3)
 
@@ -906,7 +912,8 @@ class DuelTest(unittest.TestCase):
         self.assertEqual(d["fx"][1]["skip"], 2)
         d["turn"] = 1
         before = d["hp"][0]
-        w._duel_act(d, champ, chief)
+        d["sta"] = [100.0, 100.0]
+        w._duel_act(d, champ, chief, "strike")
         self.assertEqual(d["last"]["kind"], "stunned")
         self.assertEqual(d["hp"][0], before)
 
@@ -918,9 +925,84 @@ class DuelTest(unittest.TestCase):
         self.assertGreater(d["fx"][1]["burn"], 0)
         d["turn"] = 1
         hp = d["hp"][1]
-        w._duel_act(d, champ, chief)
+        d["sta"] = [100.0, 100.0]
+        w._duel_act(d, champ, chief, "strike")
         self.assertGreater(d["last"]["burn"], 0)
         self.assertTrue(d["used"][0])
+
+    def test_player_chooses_the_technique(self):
+        w, champ, chief = self.start_duel("부장 갑")
+        d = w.duel
+        self.assertTrue(w._duel_waiting(d))
+        before = d["sta"][0]
+        self.assertTrue(w.duel_choose(C.SHU, "heavy"))
+        self.assertEqual(d["last"]["who"], 0)
+        self.assertIn(d["last"]["kind"], ("heavy",))
+        self.assertLess(d["sta"][0], before)
+        self.assertEqual(d["turn"], 1)
+        self.assertFalse(w.duel_choose(C.SHU, "strike"))          # 상대 차례에는 고를 수 없다
+        self.assertFalse(w.duel_choose(C.WEI, "strike"))
+
+    def test_not_enough_stamina_blocks_heavy_and_guard_refills(self):
+        w, champ, chief = self.start_duel("부장 갑")
+        d = w.duel
+        d["sta"][0] = 5.0
+        self.assertNotIn("heavy", w._duel_costs(d, 0, champ))
+        self.assertFalse(w.duel_choose(C.SHU, "heavy"))
+        self.assertTrue(w.duel_choose(C.SHU, "guard"))
+        self.assertGreater(d["sta"][0], 20)
+
+    def test_skill_button_only_for_generals_with_a_skill_and_once(self):
+        w, champ, chief = self.start_duel("부장 갑")
+        self.assertNotIn("skill", w._duel_costs(w.duel, 0, champ))
+        w2, champ2, chief2 = self.start_duel("관우")
+        self.assertIn("skill", w2._duel_costs(w2.duel, 0, champ2))
+        self.assertTrue(w2.duel_choose(C.SHU, "skill"))
+        self.assertTrue(w2.duel["used"][0])
+        self.assertNotIn("skill", w2._duel_costs(w2.duel, 0, champ2))
+
+    def test_idle_player_is_played_by_the_general_after_a_while(self):
+        w, champ, chief = self.start_duel("관우")
+        d = w.duel
+        for _ in range(int((C.DUEL_THINK - 1) * C.TICK_RATE)):
+            w.step()
+        self.assertEqual(d["n"], 0)
+        for _ in range(int(2 * C.TICK_RATE)):
+            w.step()
+        self.assertGreaterEqual(d["n"], 1)
+
+    def test_weapons_trade_attack_for_defense_evenly_and_are_balanced(self):
+        for key, wp in C.DUEL_WEAPONS.items():
+            self.assertTrue(3 <= wp["atk"] <= 7, key)
+        w = World("yellow", C.SHU, seed=1)
+        w.humans.add(C.SHU)
+        champ = next(a for a in w.alive_armies(C.SHU) if a.name == "부장 갑")
+        chief = next(a for a in w.alive_armies(w.foe) if a.chief)
+        chief.name = "부장 을"
+        for a in (champ, chief):
+            a.power, a.lead, a.kind = 90, 90, "spear"
+            a.troops = a.max_troops
+        saved = dict(C.WEAPON_OF)
+        random.seed(11)
+        try:
+            for mine in C.DUEL_WEAPONS:
+                wins = 0.0
+                games = 0
+                for other in C.DUEL_WEAPONS:
+                    for k in range(40):
+                        C.WEAPON_OF["부장 갑"], C.WEAPON_OF["부장 을"] = mine, other
+                        d = dict(state="on", a=champ.id, foe=chief.id, t=0.0, hp=[w._duel_hp(champ), w._duel_hp(chief)], n=0,
+                                 last=None, guard=[False, False], fx=[w._fx(), w._fx()], used=[False, False],
+                                 sta=[100.0, 100.0], think=0.0, manual=False, beat=0, turn=k % 2)
+                        d["max"] = list(d["hp"])
+                        while min(d["hp"]) > 0 and d["n"] < C.DUEL_ROUNDS:
+                            w._duel_act(d, champ, chief)
+                        wins += d["hp"][0] / d["max"][0] > d["hp"][1] / d["max"][1]
+                        games += 1
+                self.assertTrue(0.36 < wins / games < 0.64, (mine, wins / games))
+        finally:
+            C.WEAPON_OF.clear()
+            C.WEAPON_OF.update(saved)
 
     def test_waiting_for_answer_freezes_time(self):
         w, chief = self.make()
@@ -941,7 +1023,8 @@ class DuelTest(unittest.TestCase):
              "last": {"n": 1, "who": 0, "kind": "heavy", "hit": True, "dmg": 60}, "nm": ["관우", "장각"],
              "pw": [97, 90], "df": [95, 96], "kd": ["spear", "spear"], "fc": [C.SHU, C.YELLOW], "guard": [False, True],
              "wp": ["guandao", "staff"], "sk": ["청룡언월도의 위엄", None], "sc": ["rage", None], "used": [True, False],
-             "st": [["분노"], ["화염", "기절"]]}
+             "st": [["분노"], ["화염", "기절"]], "sta": [80, 30], "wait": True, "think": 9,
+             "opts": {"strike": 6, "heavy": 24, "guard": 0}, "have": True, "wa": [6, 4], "sc": ["rage", None]}
         for kind, hit in (("heavy", True), ("strike", False), ("guard", False), ("stunned", False), ("burned", False)):
             d["last"].update(kind=kind, hit=hit, skill="청룡언월도의 위엄" if kind == "heavy" else None, burn=12, combo=kind == "strike")
             for since in (0.0, 0.3, 0.6, 1.2):
