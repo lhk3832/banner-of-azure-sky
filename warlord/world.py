@@ -1,4 +1,4 @@
-﻿"""서버가 판정하는 전쟁 한 판. 네트워크와 그래픽을 전혀 모른다."""
+"""서버가 판정하는 전쟁 한 판. 네트워크와 그래픽을 전혀 모른다."""
 
 import math
 import random
@@ -413,20 +413,18 @@ class World:
                    plot.get("face", color), True, kind == "reinforce" or plot.get("quiet", False), plot.get("story"))
 
     # ---------------------------------------------------------------- 전투
-    def _is_strong(self, faction):
-        """사람이 맡지 않은 상대편 장수는 난이도만큼 강하다."""
-        return faction == self.foe and faction not in self.humans
+    @staticmethod
+    def power_mult(army):
+        """무력이 높을수록 훨씬 세게 친다. 적이든 아군이든 같은 식이다."""
+        return (army.power / 90.0) ** C.POWER_CURVE
 
     def _attack_power(self, army):
-        value = (C.ATTACK_BASE + army.troops * C.ATTACK_PER_TROOP) * (1 + (army.power - 90) / 120)
-        value *= self._val(army, "weak") * self._val(army, "rage")
-        return value * C.LEVELS[self.level][0] if self._is_strong(army.team) else value
+        value = (C.ATTACK_BASE + army.troops * C.ATTACK_PER_TROOP) * self.power_mult(army)
+        return value * self._val(army, "weak") * self._val(army, "rage")
 
     def _hurt(self, victim, amount, attacker=None):
         if not victim.alive:
             return
-        if self._is_strong(victim.team):
-            amount *= C.LEVELS[self.level][1]
         amount *= self._val(victim, "guard")
         if self.home_city(victim):
             amount *= C.WALL_DEF
@@ -594,6 +592,23 @@ class World:
         if army.order != ("city", city.id):
             self.order_city(army.team, army.id, city.id)
 
+    def _hunt(self, free, faction):
+        """성을 차지하기 전에 길이 닿는 적장부터 친다. 총대장이 비슷하게 가까우면 총대장을 먼저 노린다."""
+        foes = [a for a in self.alive_armies(self.rival(faction)) if not self.home_city(a)]     # 성벽 안의 적장은 성을 쳐야 닿는다
+        if not foes or not free:
+            return False
+        cx = sum(a.x for a in free) / len(free)
+        cy = sum(a.y for a in free) / len(free)
+        def reach(a):                                          # 가깝고, 상처 입었고, 총대장이면 먼저 노린다
+            return dist(cx, cy, a.x, a.y) * (0.5 + a.troops / a.max_troops) * (0.75 if a.chief else 1.0)
+
+        target = min(foes, key=reach)
+        sent = False
+        for army in free:
+            if army.order == ("army", target.id) or self.order_army(army.team, army.id, target.id):
+                sent = True
+        return sent
+
     def _ai(self, faction):
         armies = [a for a in self.alive_armies(faction) if a.faction not in self.humans]
         free = []
@@ -627,13 +642,15 @@ class World:
         attacking = faction == self.faction
         if attacking or self.clock >= C.LEVELS[self.level][2]:
             # 2. 뭉쳐서 친다: 가까운 성을 얻은 뒤 적의 본진
-            held = sum(1 for c in self.cities.values() if not c.hq and c.owner == faction)
-            home = self.capital(faction)
-            if held < (2 if attacking else 1) and forts:
-                target = min(forts, key=lambda c: dist(c.x, c.y, home.x, home.y))
-            else:
-                target = self.capital(self.rival(faction))
             if len(free) >= min(5, len(armies)):
+                if self._hunt(free, faction):                     # 적장을 먼저 노린다
+                    return
+                held = sum(1 for c in self.cities.values() if not c.hq and c.owner == faction)
+                home = self.capital(faction)
+                if held < (2 if attacking else 1) and forts:
+                    target = min(forts, key=lambda c: dist(c.x, c.y, home.x, home.y))
+                else:
+                    target = self.capital(self.rival(faction))
                 for army in free:
                     self._send(army, target)
             return
@@ -656,7 +673,7 @@ class World:
 
     # ---------------------------------------------------------------- 일대일 승부
     def _strength(self, team):
-        return sum(a.troops * (1 + (a.power - 90) / 120) for a in self.alive_armies(team))
+        return sum(a.troops * self.power_mult(a) for a in self.alive_armies(team))
 
     def _chief(self, team):
         return next((a for a in self.alive_armies(team) if a.chief), None)

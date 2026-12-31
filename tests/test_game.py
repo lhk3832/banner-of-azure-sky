@@ -101,17 +101,37 @@ class WarTest(unittest.TestCase):
         world = World("hanzhong", C.SHU, gone=everyone)
         self.assertEqual([a.name for a in world.alive_armies(C.WEI)], [d[0] for d in C.DEPUTIES[:C.MIN_DEFENDERS]])
 
-    def test_enemy_generals_are_stronger(self):
+    def test_enemy_and_friendly_generals_are_equally_strong(self):
         world = World("hanzhong", C.SHU, seed=1)
         mine, theirs = army(world, "황충"), army(world, "하후돈")
         theirs.power, theirs.troops = mine.power, mine.troops
-        self.assertGreater(world._attack_power(theirs), world._attack_power(mine) * 1.1)
+        self.assertAlmostEqual(world._attack_power(theirs), world._attack_power(mine))
         for unit in (mine, theirs):
             place(unit, 200, 200)
         before = mine.troops, theirs.troops
         world._hurt(mine, 100)
         world._hurt(theirs, 100)
-        self.assertGreater(before[0] - mine.troops, before[1] - theirs.troops)
+        self.assertAlmostEqual(before[0] - mine.troops, before[1] - theirs.troops)
+
+    def test_stronger_generals_hit_much_harder(self):
+        world = World("hanzhong", C.SHU, seed=1)
+        a, b = army(world, "황충"), army(world, "하후돈")
+        b.troops = a.troops
+        a.power, b.power = 100, 70
+        ratio = world._attack_power(a) / world._attack_power(b)
+        self.assertGreater(ratio, 1.8)
+
+    def test_ai_hunts_enemy_generals_before_cities(self):
+        world = World("hanzhong", C.SHU, seed=1)
+        world.clock = 400
+        side = world.foe
+        for a in world.alive_armies(side):
+            a.order, a.path = None, []
+        for a in world.alive_armies(world.rival(side)):
+            a.x, a.y = tilemap.center(*world.map.nearest_passable(*tilemap.cell_at(500, 500)))   # 성벽 밖에 나와 있는 적장
+        world._ai(side)
+        hunting = [a for a in world.alive_armies(side) if a.order and a.order[0] == "army"]
+        self.assertTrue(hunting)
 
     def test_dead_general_never_returns(self):
         world = quiet_world()
